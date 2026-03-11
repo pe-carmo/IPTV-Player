@@ -1,4 +1,4 @@
-# IPTV Player
+# IPTV Player Alaa
 
 A simple Android IPTV app to stream TV channels.
 
