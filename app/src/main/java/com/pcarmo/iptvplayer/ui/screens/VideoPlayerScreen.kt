@@ -99,7 +99,9 @@ fun VideoPlayerScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            vm.stopPlayback(clear = true)
+            if (activity?.isChangingConfigurations != true) {
+                vm.stopPlayback(clear = true)
+            }
         }
     }
 
@@ -131,8 +133,10 @@ fun VideoPlayerScreen(
             LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_STOP -> {
-                        stoppedByLifecycle = true
-                        vm.stopPlayback()
+                        if (activity?.isChangingConfigurations != true) {
+                            stoppedByLifecycle = true
+                            vm.stopPlayback()
+                        }
                     }
                     Lifecycle.Event.ON_START -> {
                         if (stoppedByLifecycle) {
