@@ -157,6 +157,19 @@ class IPTVRepository(
 
                 val service = retrofit.create(XtreamApiService::class.java)
 
+                val preferredExtension =
+                    runCatching {
+                        val accountResp = service.getAccountInfo(config.username, config.password)
+                        val formats =
+                            accountResp
+                                .body()
+                                ?.userInfo
+                                ?.allowed_output_formats
+                                ?.map { it.lowercase() }
+                                .orEmpty()
+                        if ("ts" in formats) "ts" else "m3u8"
+                    }.getOrDefault("ts")
+
                 val categoriesResponse =
                     service.getLiveCategories(config.username, config.password)
                 val categoryMap =
@@ -182,7 +195,7 @@ class IPTVRepository(
                         Channel(
                             id = ch.stream_id.toString(),
                             name = ch.name,
-                            url = "$host/live/${config.username}/${config.password}/${ch.stream_id}.m3u8",
+                            url = "$host/live/${config.username}/${config.password}/${ch.stream_id}.$preferredExtension",
                             logo = ch.stream_icon,
                             group = categoryName,
                         )

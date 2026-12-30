@@ -12,7 +12,6 @@ interface XtreamApiService {
     suspend fun getAccountInfo(
         @Query("username") username: String,
         @Query("password") password: String,
-        @Query("action") action: String = "get_account_info",
     ): Response<XtreamInfo>
 
     @GET("player_api.php")

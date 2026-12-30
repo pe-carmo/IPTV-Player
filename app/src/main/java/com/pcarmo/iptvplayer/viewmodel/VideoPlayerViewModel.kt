@@ -1,6 +1,7 @@
 package com.pcarmo.iptvplayer.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
@@ -13,6 +14,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.util.EventLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,11 +40,16 @@ class VideoPlayerViewModel(
 
     val exoPlayer: ExoPlayer
 
+    private var requestedUrl: String? = null
+    private var triedAlternateFormat = false
+    private var hlsResetRetryCount = 0
+
     private val playerListener =
         object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     _playbackError.value = null
+                    hlsResetRetryCount = 0
                 }
             }
 
@@ -60,12 +67,41 @@ class VideoPlayerViewModel(
                     exoPlayer.play()
                     return
                 }
+
+                // Try switching between .ts and .m3u8 once for Xtream live URLs
+                val currentUrl =
+                    exoPlayer.currentMediaItem
+                        ?.localConfiguration
+                        ?.uri
+                        ?.toString()
+                if (!triedAlternateFormat && currentUrl != null) {
+                    val alternateUrl = buildAlternateXtreamUrl(currentUrl)
+                    if (alternateUrl != null) {
+                        Log.w(TAG, "Playback failed (${error.errorCodeName}), falling back to alternate stream format")
+                        triedAlternateFormat = true
+                        playUrlInternal(alternateUrl)
+                        return
+                    }
+                }
+
+                // Recover once from HLS playlist window/sequence IndexOutOfBoundsException
+                if (error.cause is IndexOutOfBoundsException && hlsResetRetryCount < 1) {
+                    hlsResetRetryCount++
+                    Log.w(TAG, "HLS sequence error, resetting to live edge")
+                    _playbackError.value = null
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.prepare()
+                    exoPlayer.play()
+                    return
+                }
+
                 val httpCause = findHttpStatusCause(error)
                 _playbackError.value =
                     if (httpCause != null) {
                         PlaybackError.HttpError(httpCause.responseCode)
                     } else {
-                        PlaybackError.GeneralError(error.localizedMessage ?: "Playback failed")
+                        val rootMessage = error.cause?.localizedMessage ?: error.localizedMessage ?: "Playback failed"
+                        PlaybackError.GeneralError("${error.errorCodeName}: $rootMessage")
                     }
             }
         }
@@ -104,7 +140,17 @@ class VideoPlayerViewModel(
                 .build()
                 .apply {
                     addListener(playerListener)
+                    addAnalyticsListener(EventLogger(TAG))
                 }
+    }
+
+    private fun buildAlternateXtreamUrl(url: String): String? {
+        if (!url.contains("/live/", ignoreCase = true)) return null
+        return when {
+            url.endsWith(".m3u8", ignoreCase = true) -> url.dropLast(5) + ".ts"
+            url.endsWith(".ts", ignoreCase = true) -> url.dropLast(3) + ".m3u8"
+            else -> null
+        }
     }
 
     private fun findHttpStatusCause(throwable: Throwable?): HttpDataSource.InvalidResponseCodeException? {
@@ -119,13 +165,7 @@ class VideoPlayerViewModel(
     }
 
     fun setUrl(url: String) {
-        _playbackError.value = null
-        val currentUri =
-            exoPlayer.currentMediaItem
-                ?.localConfiguration
-                ?.uri
-                ?.toString()
-        if (currentUri == url) {
+        if (requestedUrl == url && exoPlayer.currentMediaItem != null) {
             if (!exoPlayer.playWhenReady && !exoPlayer.isPlaying) {
                 exoPlayer.playWhenReady = true
                 exoPlayer.play()
@@ -133,6 +173,14 @@ class VideoPlayerViewModel(
             return
         }
 
+        requestedUrl = url
+        triedAlternateFormat = false
+        hlsResetRetryCount = 0
+        playUrlInternal(url)
+    }
+
+    private fun playUrlInternal(url: String) {
+        _playbackError.value = null
         val mediaItemBuilder = MediaItem.Builder().setUri(url)
         if (url.contains(".m3u8", ignoreCase = true)) {
             mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -146,6 +194,8 @@ class VideoPlayerViewModel(
 
     fun retry() {
         _playbackError.value = null
+        triedAlternateFormat = false
+        hlsResetRetryCount = 0
         exoPlayer.seekToDefaultPosition()
         exoPlayer.playWhenReady = true
         exoPlayer.prepare()
@@ -168,6 +218,9 @@ class VideoPlayerViewModel(
         exoPlayer.playWhenReady = false
         exoPlayer.stop()
         if (clear) {
+            requestedUrl = null
+            triedAlternateFormat = false
+            hlsResetRetryCount = 0
             exoPlayer.clearMediaItems()
         }
     }
@@ -179,6 +232,7 @@ class VideoPlayerViewModel(
     }
 
     companion object {
+        private const val TAG = "IPTVPlayer"
         private const val MIN_BUFFER_MS = 15_000
         private const val MAX_BUFFER_MS = 45_000
         private const val BUFFER_FOR_PLAYBACK_MS = 2_000

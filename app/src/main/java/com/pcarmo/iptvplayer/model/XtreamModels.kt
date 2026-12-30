@@ -1,5 +1,7 @@
 package com.pcarmo.iptvplayer.model
 
+import com.google.gson.annotations.SerializedName
+
 data class XtreamConfig(
     val id: Long = 0,
     val name: String,
@@ -11,7 +13,9 @@ data class XtreamConfig(
 )
 
 data class XtreamInfo(
+    @SerializedName("user_info")
     val userInfo: UserInfo? = null,
+    @SerializedName("server_info")
     val serverInfo: ServerInfo? = null,
 )
 
