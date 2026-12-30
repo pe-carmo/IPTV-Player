@@ -53,6 +53,13 @@ class VideoPlayerViewModel(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    _playbackError.value = null
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.prepare()
+                    exoPlayer.play()
+                    return
+                }
                 val httpCause = findHttpStatusCause(error)
                 _playbackError.value =
                     if (httpCause != null) {
@@ -72,12 +79,20 @@ class VideoPlayerViewModel(
                 .readTimeout(15, TimeUnit.SECONDS)
                 .build()
 
-        val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+        val dataSourceFactory =
+            OkHttpDataSource
+                .Factory(okHttpClient)
+                .setUserAgent(USER_AGENT)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
         val loadControl =
             DefaultLoadControl
                 .Builder()
-                .setBufferDurationsMs(20000, 120000, 2000, 5000)
+                .setBufferDurationsMs(
+                    MIN_BUFFER_MS,
+                    MAX_BUFFER_MS,
+                    BUFFER_FOR_PLAYBACK_MS,
+                    BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                ).setPrioritizeTimeOverSizeThresholds(true)
                 .build()
 
         exoPlayer =
@@ -131,9 +146,21 @@ class VideoPlayerViewModel(
 
     fun retry() {
         _playbackError.value = null
+        exoPlayer.seekToDefaultPosition()
         exoPlayer.playWhenReady = true
         exoPlayer.prepare()
         exoPlayer.play()
+    }
+
+    fun resumePlayback() {
+        if (exoPlayer.currentMediaItem != null && _playbackError.value == null) {
+            exoPlayer.playWhenReady = true
+            if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                exoPlayer.seekToDefaultPosition()
+                exoPlayer.prepare()
+            }
+            exoPlayer.play()
+        }
     }
 
     fun stopPlayback(clear: Boolean = false) {
@@ -149,5 +176,14 @@ class VideoPlayerViewModel(
         exoPlayer.removeListener(playerListener)
         exoPlayer.release()
         super.onCleared()
+    }
+
+    companion object {
+        private const val MIN_BUFFER_MS = 15_000
+        private const val MAX_BUFFER_MS = 45_000
+        private const val BUFFER_FOR_PLAYBACK_MS = 2_000
+        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 5_000
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     }
 }

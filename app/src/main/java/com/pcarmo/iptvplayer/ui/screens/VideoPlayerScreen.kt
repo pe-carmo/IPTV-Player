@@ -126,10 +126,21 @@ fun VideoPlayerScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
+        var stoppedByLifecycle = false
         val observer =
             LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP) {
-                    vm.stopPlayback()
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> {
+                        stoppedByLifecycle = true
+                        vm.stopPlayback()
+                    }
+                    Lifecycle.Event.ON_START -> {
+                        if (stoppedByLifecycle) {
+                            stoppedByLifecycle = false
+                            vm.resumePlayback()
+                        }
+                    }
+                    else -> Unit
                 }
             }
         lifecycleOwner.lifecycle.addObserver(observer)
