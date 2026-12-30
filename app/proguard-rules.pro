@@ -34,27 +34,27 @@
 -keep class com.google.gson.stream.** { *; }
 
 # Keep our model classes so field names are not obfuscated (Gson uses them)
--keep class com.whatdoiputhere.iptvplayer.model.** { *; }
+-keep class com.pcarmo.iptvplayer.model.** { *; }
 
 # In case of Kotlin data classes, keep the default constructors
--keepclasseswithmembers class com.whatdoiputhere.iptvplayer.model.** {
+-keepclasseswithmembers class com.pcarmo.iptvplayer.model.** {
 	<init>(...);
 }
 
 # --- Retrofit / OkHttp ---
 -keep class retrofit2.** { *; }
 -keep interface retrofit2.** { *; }
--keep interface com.whatdoiputhere.iptvplayer.api.** { *; }
+-keep interface com.pcarmo.iptvplayer.api.** { *; }
 
 # Keep Retrofit service methods with annotations
--keepclassmembers interface com.whatdoiputhere.iptvplayer.api.** {
+-keepclassmembers interface com.pcarmo.iptvplayer.api.** {
 	@retrofit2.http.* <methods>;
 }
 
 # Keep our networking/repository/parser code paths intact
--keep class com.whatdoiputhere.iptvplayer.api.** { *; }
--keep class com.whatdoiputhere.iptvplayer.repository.** { *; }
--keep class com.whatdoiputhere.iptvplayer.parser.** { *; }
+-keep class com.pcarmo.iptvplayer.api.** { *; }
+-keep class com.pcarmo.iptvplayer.repository.** { *; }
+-keep class com.pcarmo.iptvplayer.parser.** { *; }
 
 # Keep Retrofit method parameter annotations (used to build requests)
 -keepclasseswithmembers class * {

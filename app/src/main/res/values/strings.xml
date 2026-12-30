@@ -5,16 +5,20 @@
     <string name="refresh_playlist">Refresh Playlist</string>
     <string name="playlists">Playlists</string>
     <string name="search">Search</string>
-    <string name="search_categories">Search categories</string>
+    <string name="clear_search">Clear search</string>
+    <string name="search_categories">Search categories &amp; channels</string>
     <string name="search_channels">Search channels</string>
 
-    <string name="no_categories_match">No categories match your search</string>
+    <string name="categories_section">Categories (%1$d)</string>
+    <string name="channels_section">Channels (%1$d)</string>
+    <string name="no_categories_match">No categories or channels match your search</string>
     <string name="no_channels_loaded">No channels loaded</string>
     <string name="add_and_load_playlist">Add and load a playlist to get started</string>
     <string name="no_channels_match_in_category">No channels match your search in this category</string>
 
     <string name="error">Error</string>
     <string name="error_with_message">Error: %1$s</string>
+    <string name="retry">Retry</string>
 
     <string name="loading_iptv_channels">Loading IPTV channels…</string>
     <string name="loading_from_cache">Loading from cache…</string>
