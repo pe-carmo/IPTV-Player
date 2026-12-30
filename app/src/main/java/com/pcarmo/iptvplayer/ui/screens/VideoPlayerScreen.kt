@@ -223,32 +223,6 @@ fun VideoPlayerScreen(
                     IconButton(
                         onClick = {
                             val orientation = context.resources.configuration.orientation
-                            val newOrientation =
-                                if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                } else {
-                                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                                }
-                            activity?.requestedOrientation = newOrientation
-                            if (!rotationLocked) {
-                                Handler(Looper.getMainLooper()).postDelayed({
-                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                                }, 3000L)
-                            }
-                            controlsVisible = false
-                        },
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.rotate),
-                            contentDescription = stringResource(id = R.string.toggle_rotation),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            val orientation = context.resources.configuration.orientation
                             val mapped =
                                 if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
                                     ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -275,12 +249,36 @@ fun VideoPlayerScreen(
                             }
                             controlsVisible = false
                         },
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                        colors =
+                            IconButtonDefaults.iconButtonColors(
+                                contentColor =
+                                    if (rotationLocked) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.White
+                                    },
+                            ),
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.rotation_lock),
-                            contentDescription = stringResource(id = R.string.rotation_locked),
-                            modifier = Modifier.size(20.dp),
+                            painter =
+                                painterResource(
+                                    id =
+                                        if (rotationLocked) {
+                                            R.drawable.ic_rotation_locked
+                                        } else {
+                                            R.drawable.ic_rotation_unlocked
+                                        },
+                                ),
+                            contentDescription =
+                                stringResource(
+                                    id =
+                                        if (rotationLocked) {
+                                            R.string.rotation_locked
+                                        } else {
+                                            R.string.rotation_unlocked
+                                        },
+                                ),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
 
