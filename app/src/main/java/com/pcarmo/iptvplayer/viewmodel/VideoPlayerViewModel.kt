@@ -3,6 +3,7 @@ package com.pcarmo.iptvplayer.viewmodel
 import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -15,9 +16,11 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.util.EventLogger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -39,6 +42,7 @@ class VideoPlayerViewModel(
     val playbackError: StateFlow<PlaybackError?> = _playbackError.asStateFlow()
 
     val exoPlayer: ExoPlayer
+    private val okHttpClient: OkHttpClient
 
     private var requestedUrl: String? = null
     private var triedAlternateFormat = false
@@ -108,7 +112,7 @@ class VideoPlayerViewModel(
 
     init {
         val appContext = application.applicationContext
-        val okHttpClient =
+        okHttpClient =
             OkHttpClient
                 .Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
@@ -181,6 +185,8 @@ class VideoPlayerViewModel(
 
     private fun playUrlInternal(url: String) {
         _playbackError.value = null
+        exoPlayer.stop()
+        evictIdleConnections()
         val mediaItemBuilder = MediaItem.Builder().setUri(url)
         if (url.contains(".m3u8", ignoreCase = true)) {
             mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -223,11 +229,27 @@ class VideoPlayerViewModel(
             hlsResetRetryCount = 0
             exoPlayer.clearMediaItems()
         }
+        closeAllConnections()
+    }
+
+    private fun evictIdleConnections() {
+        viewModelScope.launch(Dispatchers.IO) {
+            okHttpClient.connectionPool.evictAll()
+        }
+    }
+
+    private fun closeAllConnections() {
+        okHttpClient.dispatcher.cancelAll()
+        viewModelScope.launch(Dispatchers.IO) {
+            okHttpClient.connectionPool.evictAll()
+        }
     }
 
     override fun onCleared() {
         exoPlayer.removeListener(playerListener)
         exoPlayer.release()
+        okHttpClient.dispatcher.cancelAll()
+        Thread { okHttpClient.connectionPool.evictAll() }.start()
         super.onCleared()
     }
 
