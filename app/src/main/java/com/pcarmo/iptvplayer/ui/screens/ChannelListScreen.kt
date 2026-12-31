@@ -48,9 +48,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -120,13 +118,12 @@ fun ChannelListScreen(
     onSearchQueryChange: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
     onToggleFavorite: (Channel) -> Unit = {},
-    onSelectContentTab: (ContentTab) -> Unit = {},
     onSelectSeriesEpisode: (SeriesEpisode) -> Unit = {},
     onDismissSeriesDialog: () -> Unit = {},
-    onShowSettings: () -> Unit = {},
     onShowSavedPlaylists: () -> Unit = {},
     onRefreshPlaylist: () -> Unit = {},
     onBackToCategories: () -> Unit = {},
+    onBackToHome: () -> Unit = {},
 ) {
     var categorySearchQuery by rememberSaveable { mutableStateOf("") }
     var isSearchFocused by remember { mutableStateOf(false) }
@@ -162,6 +159,12 @@ fun ChannelListScreen(
     val isLandscape = topbarConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
     val searchInputHeight = 58.dp
     val topBarHeight = if (isLandscape) searchInputHeight + 16.dp else 56.dp
+    val sectionTitle =
+        when (uiState.selectedContentTab) {
+            ContentTab.LIVE -> stringResource(id = R.string.tab_live)
+            ContentTab.MOVIES -> stringResource(id = R.string.tab_movies)
+            ContentTab.SERIES -> stringResource(id = R.string.tab_series)
+        }
 
     val lastAutoRefreshError = remember { mutableStateOf<String?>(null) }
     LaunchedEffect(uiState.error) {
@@ -186,32 +189,37 @@ fun ChannelListScreen(
                         .background(MaterialTheme.colorScheme.background),
             ) {
                 Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.fillMaxHeight().padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
-                        if (!isLandscape && uiState.selectedCategory != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = {
-                                    categorySearchQuery = ""
+                    Row(
+                        modifier = Modifier.fillMaxHeight().padding(start = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                dismissSearchIfFocused()
+                                categorySearchQuery = ""
+                                if (!isLandscape && uiState.selectedCategory != null) {
                                     onBackToCategories()
-                                }) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = stringResource(id = R.string.back),
-                                    )
+                                } else {
+                                    onBackToHome()
                                 }
-                                Text(
-                                    text = stringResource(id = R.string.app_name),
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = stringResource(id = R.string.app_name),
-                                style = MaterialTheme.typography.titleSmall,
+                            },
+                            modifier = Modifier.tvFocusBorder(shape = CircleShape),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(id = R.string.back),
                             )
                         }
+                        Text(
+                            text = sectionTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         if (isLandscape && uiState.channels.isNotEmpty()) {
                             OutlinedTextField(
                                 value = categorySearchQuery,
@@ -254,71 +262,11 @@ fun ChannelListScreen(
                             )
                         }
                     }
-
-                    Box(modifier = Modifier.fillMaxHeight().padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                            if (uiState.channels.isNotEmpty() || uiState.error != null) {
-                                IconButton(
-                                    onClick = {
-                                        dismissSearchIfFocused()
-                                        onRefreshPlaylist()
-                                    },
-                                    enabled = !uiState.isLoading,
-                                    modifier = Modifier.tvFocusBorder(shape = CircleShape),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Refresh,
-                                        contentDescription = stringResource(id = R.string.refresh_playlist),
-                                        tint =
-                                            if (uiState.isLoading) {
-                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                    )
-                                }
-                            }
-                            TextButton(
-                                onClick = {
-                                    dismissSearchIfFocused()
-                                    onShowSettings()
-                                },
-                                modifier =
-                                    Modifier
-                                        .height(36.dp)
-                                        .padding(end = 4.dp)
-                                        .tvFocusBorder(shape = RoundedCornerShape(8.dp)),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    stringResource(id = R.string.settings),
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            }
-                        }
-                    }
                 }
             }
         },
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            if (uiState.isXtreamPlaylist) {
-                ContentTabBar(
-                    selectedTab = uiState.selectedContentTab,
-                    onSelectTab = { tab ->
-                        dismissSearchIfFocused()
-                        categorySearchQuery = ""
-                        onSelectContentTab(tab)
-                    },
-                )
-            }
-
             if (uiState.channels.isNotEmpty()) {
                 val categories =
                     remember(uiState.channels) {
@@ -1111,61 +1059,6 @@ fun ChannelListScreen(
             onSelectEpisode = onSelectSeriesEpisode,
             onDismiss = onDismissSeriesDialog,
         )
-    }
-}
-
-@Composable
-private fun ContentTabBar(
-    selectedTab: ContentTab,
-    onSelectTab: (ContentTab) -> Unit,
-) {
-    val tabs =
-        listOf(
-            ContentTab.LIVE to stringResource(id = R.string.tab_live),
-            ContentTab.MOVIES to stringResource(id = R.string.tab_movies),
-            ContentTab.SERIES to stringResource(id = R.string.tab_series),
-        )
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        tabs.forEach { (tab, label) ->
-            val isSelected = tab == selectedTab
-            Surface(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .tvFocusBorder(shape = RoundedCornerShape(10.dp))
-                        .clickable { onSelectTab(tab) },
-                shape = RoundedCornerShape(10.dp),
-                color =
-                    if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                    },
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color =
-                            if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                    )
-                }
-            }
-        }
     }
 }
 

@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import com.pcarmo.iptvplayer.ui.screens.ChannelListScreen
+import com.pcarmo.iptvplayer.ui.screens.HomeScreen
 import com.pcarmo.iptvplayer.ui.screens.SavedPlaylistsScreen
 import com.pcarmo.iptvplayer.ui.screens.SettingsScreen
 import com.pcarmo.iptvplayer.ui.screens.VideoPlayerScreen
@@ -130,9 +131,11 @@ fun IptvApp(
     BackHandler(enabled = true) {
         when {
             uiState.currentScreen == Screen.VideoPlayer -> viewModel.clearSelectedChannel()
-            uiState.currentScreen == Screen.SavedPlaylists -> viewModel.navigateToSettings()
-            uiState.currentScreen == Screen.Settings -> viewModel.navigateToChannelList()
-            !isLandscape && uiState.selectedCategory != null -> viewModel.clearSelectedCategory()
+            uiState.currentScreen == Screen.SavedPlaylists -> viewModel.navigateBackFromSavedPlaylists()
+            uiState.currentScreen == Screen.Settings -> viewModel.navigateToHome()
+            uiState.currentScreen == Screen.ChannelList && !isLandscape && uiState.selectedCategory != null ->
+                viewModel.clearSelectedCategory()
+            uiState.currentScreen == Screen.ChannelList -> viewModel.navigateToHome()
             else -> showExitDialog = true
         }
     }
@@ -146,6 +149,15 @@ fun IptvApp(
                         .padding(innerPadding),
             ) {
                 when (uiState.currentScreen) {
+                    Screen.Home -> {
+                        HomeScreen(
+                            uiState = uiState,
+                            onSelectContentTab = { tab -> viewModel.selectContentTab(tab) },
+                            onRefreshPlaylist = { viewModel.refreshCurrentPlaylist() },
+                            onShowSettings = { viewModel.navigateToSettings() },
+                            onShowSavedPlaylists = { viewModel.navigateToSavedPlaylists(returnTo = Screen.Home) },
+                        )
+                    }
                     Screen.VideoPlayer -> {
                         uiState.selectedChannel?.let { channel ->
                             VideoPlayerScreen(
@@ -171,8 +183,8 @@ fun IptvApp(
                             themeMode = uiState.themeMode,
                             savedPlaylistsCount = uiState.savedPlaylists.size,
                             onThemeModeChange = { mode -> viewModel.setThemeMode(mode) },
-                            onOpenPlaylists = { viewModel.navigateToSavedPlaylists() },
-                            onBack = { viewModel.navigateToChannelList() },
+                            onOpenPlaylists = { viewModel.navigateToSavedPlaylists(returnTo = Screen.Settings) },
+                            onBack = { viewModel.navigateToHome() },
                         )
                     }
                     Screen.SavedPlaylists -> {
@@ -191,7 +203,7 @@ fun IptvApp(
                             onValidateM3U = { url -> viewModel.validateM3U(url) },
                             onSelectPlaylist = { id -> viewModel.setActivePlaylist(id) },
                             onDeletePlaylist = { id -> viewModel.removePlaylist(id) },
-                            onBack = { viewModel.navigateToSettings() },
+                            onBack = { viewModel.navigateBackFromSavedPlaylists() },
                         )
                     }
                     Screen.ChannelList -> {
@@ -199,15 +211,14 @@ fun IptvApp(
                             uiState = uiState,
                             onChannelClick = { channel -> viewModel.selectChannel(channel) },
                             onToggleFavorite = { channel -> viewModel.toggleFavorite(channel) },
-                            onSelectContentTab = { tab -> viewModel.selectContentTab(tab) },
                             onSelectSeriesEpisode = { ep -> viewModel.playSeriesEpisode(ep) },
                             onDismissSeriesDialog = { viewModel.dismissSeriesDialog() },
                             onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) },
                             onCategorySelect = { category -> viewModel.selectGroup(category) },
-                            onShowSettings = { viewModel.navigateToSettings() },
-                            onShowSavedPlaylists = { viewModel.navigateToSavedPlaylists() },
+                            onShowSavedPlaylists = { viewModel.navigateToSavedPlaylists(returnTo = Screen.ChannelList) },
                             onRefreshPlaylist = { viewModel.refreshCurrentPlaylist() },
                             onBackToCategories = { viewModel.clearSelectedCategory() },
+                            onBackToHome = { viewModel.navigateToHome() },
                             onSaveScroll = { index, offset -> viewModel.saveChannelListScroll(index, offset) },
                         )
                     }

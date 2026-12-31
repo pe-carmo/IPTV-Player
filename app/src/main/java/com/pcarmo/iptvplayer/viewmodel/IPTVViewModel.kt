@@ -56,9 +56,10 @@ data class IPTVUiState(
     val searchQuery: String = "",
     val selectedGroup: String = "All",
     val selectedCategory: String? = null,
-    val currentScreen: Screen = Screen.ChannelList,
+    val currentScreen: Screen = Screen.Home,
     val savedPlaylists: List<PlaylistConfig> = emptyList(),
     val activePlaylistId: String? = null,
+    val activePlaylistName: String? = null,
     val channelListFirstVisibleIndex: Int? = null,
     val channelListFirstVisibleScrollOffset: Int? = null,
     val orientationBeforeStream: Int? = null,
@@ -66,6 +67,7 @@ data class IPTVUiState(
 )
 
 enum class Screen {
+    Home,
     ChannelList,
     VideoPlayer,
     Settings,
@@ -81,6 +83,8 @@ class IPTVViewModel(
     private var syncJob: Job? = null
     private var favoritesJob: Job? = null
     private var recentJob: Job? = null
+    private val staleContentTabs = mutableSetOf<ContentTab>()
+    private var savedPlaylistsReturnScreen: Screen = Screen.Settings
 
     private val _uiState =
         MutableStateFlow(
@@ -107,6 +111,7 @@ class IPTVViewModel(
                 _uiState.value =
                     _uiState.value.copy(
                         activePlaylistId = active?.id,
+                        activePlaylistName = active?.displayName,
                         isXtreamPlaylist = isXtream,
                         selectedContentTab = nextTab,
                     )
@@ -119,7 +124,7 @@ class IPTVViewModel(
                 repository.migrateLegacyPlaylistsIfNeeded()
                 val active = repository.getActivePlaylist()
                 if (_uiState.value.channels.isEmpty() && active != null) {
-                    syncPlaylist(active.id, forceRefresh = false)
+                    syncPlaylist(active.id, forceRefresh = false, targetScreen = null)
                 }
             } catch (e: Exception) {
                 _uiState.value =
@@ -130,6 +135,18 @@ class IPTVViewModel(
         }
     }
 
+    fun navigateToHome() {
+        _uiState.value =
+            _uiState.value.copy(
+                currentScreen = Screen.Home,
+                selectedCategory = null,
+                searchQuery = "",
+                selectedSeries = null,
+                seriesEpisodes = emptyList(),
+                error = null,
+            )
+    }
+
     fun navigateToSettings() {
         _uiState.value =
             _uiState.value.copy(
@@ -138,10 +155,19 @@ class IPTVViewModel(
             )
     }
 
-    fun navigateToSavedPlaylists() {
+    fun navigateToSavedPlaylists(returnTo: Screen = Screen.Settings) {
+        savedPlaylistsReturnScreen = returnTo
         _uiState.value =
             _uiState.value.copy(
                 currentScreen = Screen.SavedPlaylists,
+                error = null,
+            )
+    }
+
+    fun navigateBackFromSavedPlaylists() {
+        _uiState.value =
+            _uiState.value.copy(
+                currentScreen = savedPlaylistsReturnScreen,
                 error = null,
             )
     }
@@ -227,9 +253,11 @@ class IPTVViewModel(
         repository.setActivePlaylist(id)
         val active = repository.getPlaylistById(id)
         val isXtream = active?.type.equals(PlaylistEntity.TYPE_XTREAM, ignoreCase = true)
+        staleContentTabs.clear()
         _uiState.value =
             _uiState.value.copy(
                 activePlaylistId = id,
+                activePlaylistName = active?.displayName,
                 isXtreamPlaylist = isXtream,
                 selectedContentTab = ContentTab.LIVE,
                 selectedSeries = null,
@@ -243,16 +271,39 @@ class IPTVViewModel(
                 error = null,
             )
         observeUserChannelLists(id, ContentTab.LIVE.contentType)
-        syncPlaylist(id, forceRefresh = forceRefresh, contentType = ContentTab.LIVE.contentType)
+        syncPlaylist(
+            playlistId = id,
+            forceRefresh = forceRefresh,
+            contentType = ContentTab.LIVE.contentType,
+            targetScreen = Screen.Home,
+        )
     }
 
     fun selectContentTab(tab: ContentTab) {
         val current = _uiState.value
         val activeId = current.activePlaylistId ?: return
-        if (current.selectedContentTab == tab && current.channels.isNotEmpty()) return
+        val forceRefresh = staleContentTabs.remove(tab)
+
+        if (!forceRefresh && current.selectedContentTab == tab && current.channels.isNotEmpty()) {
+            _uiState.value =
+                current.copy(
+                    currentScreen = Screen.ChannelList,
+                    selectedCategory = null,
+                    selectedGroup = "All",
+                    searchQuery = "",
+                    selectedSeries = null,
+                    seriesEpisodes = emptyList(),
+                    filteredChannels = current.channels,
+                    channelListFirstVisibleIndex = 0,
+                    channelListFirstVisibleScrollOffset = 0,
+                    error = null,
+                )
+            return
+        }
 
         _uiState.value =
             current.copy(
+                currentScreen = Screen.ChannelList,
                 selectedContentTab = tab,
                 selectedCategory = null,
                 selectedGroup = "All",
@@ -266,7 +317,12 @@ class IPTVViewModel(
                 error = null,
             )
         observeUserChannelLists(activeId, tab.contentType)
-        syncPlaylist(activeId, forceRefresh = false, contentType = tab.contentType)
+        syncPlaylist(
+            playlistId = activeId,
+            forceRefresh = forceRefresh,
+            contentType = tab.contentType,
+            targetScreen = Screen.ChannelList,
+        )
     }
 
     fun removePlaylist(id: String) {
@@ -274,9 +330,11 @@ class IPTVViewModel(
             repository.removePlaylist(id)
             if (_uiState.value.activePlaylistId == id) {
                 syncJob?.cancel()
+                staleContentTabs.clear()
                 _uiState.value =
                     _uiState.value.copy(
                         activePlaylistId = null,
+                        activePlaylistName = null,
                         channels = emptyList(),
                         filteredChannels = emptyList(),
                         selectedCategory = null,
@@ -292,6 +350,7 @@ class IPTVViewModel(
         playlistId: String,
         forceRefresh: Boolean,
         contentType: String = _uiState.value.selectedContentTab.contentType,
+        targetScreen: Screen? = null,
     ) {
         syncJob?.cancel()
         syncJob =
@@ -318,7 +377,7 @@ class IPTVViewModel(
                             isLoading = false,
                             loadingStatus = "",
                             loadingProgress = 1.0f,
-                            currentScreen = Screen.ChannelList,
+                            currentScreen = targetScreen ?: _uiState.value.currentScreen,
                             loadingPlaylistId = null,
                         )
                     if (_uiState.value.selectedCategory != null || _uiState.value.searchQuery.isNotBlank()) {
@@ -612,12 +671,29 @@ class IPTVViewModel(
         } ?: repository.validateM3U(url)
 
     fun refreshCurrentPlaylist() {
-        val activePlaylistId = _uiState.value.activePlaylistId ?: return
-        syncPlaylist(
-            playlistId = activePlaylistId,
-            forceRefresh = true,
-            contentType = _uiState.value.selectedContentTab.contentType,
-        )
+        val current = _uiState.value
+        val activePlaylistId = current.activePlaylistId ?: return
+        if (current.currentScreen == Screen.Home) {
+            if (current.isXtreamPlaylist) {
+                staleContentTabs.add(ContentTab.MOVIES)
+                staleContentTabs.add(ContentTab.SERIES)
+            }
+            _uiState.value = current.copy(selectedContentTab = ContentTab.LIVE)
+            observeUserChannelLists(activePlaylistId, ContentTab.LIVE.contentType)
+            syncPlaylist(
+                playlistId = activePlaylistId,
+                forceRefresh = true,
+                contentType = ContentTab.LIVE.contentType,
+                targetScreen = null,
+            )
+        } else {
+            syncPlaylist(
+                playlistId = activePlaylistId,
+                forceRefresh = true,
+                contentType = current.selectedContentTab.contentType,
+                targetScreen = Screen.ChannelList,
+            )
+        }
     }
 
     companion object {

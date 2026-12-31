@@ -24,6 +24,10 @@
     <string name="tab_live">Live</string>
     <string name="tab_movies">Movies</string>
     <string name="tab_series">Series</string>
+    <string name="live_description">Live TV channels</string>
+    <string name="movies_description">Movies &amp; VOD</string>
+    <string name="series_description">TV shows &amp; episodes</string>
+    <string name="xtream_only">Xtream playlist required</string>
     <string name="episodes">Episodes</string>
     <string name="season_label">Season %1$d</string>
     <string name="no_episodes_found">No episodes available</string>
