@@ -32,8 +32,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,8 +57,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -72,15 +77,19 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.ui.components.ChannelItem
+import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
 import com.pcarmo.iptvplayer.util.FunFacts
 import com.pcarmo.iptvplayer.util.FuzzySearch
 import com.pcarmo.iptvplayer.viewmodel.IPTVUiState
+import com.pcarmo.iptvplayer.viewmodel.IPTVViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -93,6 +102,7 @@ fun ChannelListScreen(
     onSaveScroll: (firstVisibleIndex: Int, firstVisibleScrollOffset: Int) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
+    onToggleFavorite: (Channel) -> Unit = {},
     onShowSavedPlaylists: () -> Unit = {},
     onRefreshPlaylist: () -> Unit = {},
     onBackToCategories: () -> Unit = {},
@@ -124,7 +134,7 @@ fun ChannelListScreen(
             ) {
                 Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.fillMaxHeight().padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
-                        if (uiState.selectedCategory != null) {
+                        if (!isLandscape && uiState.selectedCategory != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = {
                                     categorySearchQuery = ""
@@ -150,82 +160,50 @@ fun ChannelListScreen(
 
                     Box(modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                         if (isLandscape && uiState.channels.isNotEmpty()) {
-                            if (uiState.selectedCategory == null) {
-                                OutlinedTextField(
-                                    value = categorySearchQuery,
-                                    onValueChange = { categorySearchQuery = it },
-                                    label = {
-                                        Text(
-                                            stringResource(id = R.string.search_categories),
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.Search,
-                                            contentDescription = stringResource(id = R.string.search),
-                                        )
-                                    },
-                                    trailingIcon =
-                                        if (categorySearchQuery.isNotEmpty()) {
-                                            {
-                                                IconButton(onClick = { categorySearchQuery = "" }) {
-                                                    Icon(
-                                                        Icons.Default.Close,
-                                                        contentDescription = stringResource(id = R.string.clear_search),
-                                                    )
-                                                }
+                            OutlinedTextField(
+                                value = categorySearchQuery,
+                                onValueChange = { categorySearchQuery = it },
+                                label = {
+                                    Text(
+                                        stringResource(id = R.string.search_categories),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Search,
+                                        contentDescription = stringResource(id = R.string.search),
+                                    )
+                                },
+                                trailingIcon =
+                                    if (categorySearchQuery.isNotEmpty()) {
+                                        {
+                                            IconButton(onClick = { categorySearchQuery = "" }) {
+                                                Icon(
+                                                    Icons.Default.Close,
+                                                    contentDescription = stringResource(id = R.string.clear_search),
+                                                )
                                             }
-                                        } else {
-                                            null
-                                        },
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                    modifier = Modifier.fillMaxWidth().height(searchInputHeight),
-                                    singleLine = true,
-                                    maxLines = 1,
-                                )
-                            } else {
-                                OutlinedTextField(
-                                    value = uiState.searchQuery,
-                                    onValueChange = onSearchQueryChange,
-                                    label = {
-                                        Text(
-                                            stringResource(id = R.string.search_channels),
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                        )
+                                        }
+                                    } else {
+                                        null
                                     },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.Search,
-                                            contentDescription = stringResource(id = R.string.search),
-                                        )
-                                    },
-                                    trailingIcon =
-                                        if (uiState.searchQuery.isNotEmpty()) {
-                                            {
-                                                IconButton(onClick = { onSearchQueryChange("") }) {
-                                                    Icon(
-                                                        Icons.Default.Close,
-                                                        contentDescription = stringResource(id = R.string.clear_search),
-                                                    )
-                                                }
-                                            }
-                                        } else {
-                                            null
-                                        },
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                    modifier = Modifier.fillMaxWidth().height(searchInputHeight),
-                                    singleLine = true,
-                                    maxLines = 1,
-                                )
-                            }
+                                textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                modifier = Modifier.fillMaxWidth().height(searchInputHeight),
+                                singleLine = true,
+                                maxLines = 1,
+                            )
                         }
                     }
 
                     Box(modifier = Modifier.fillMaxHeight().padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) {
                         if (uiState.channels.isNotEmpty() || uiState.error != null) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                                IconButton(onClick = onRefreshPlaylist, enabled = !uiState.isLoading) {
+                                IconButton(
+                                    onClick = onRefreshPlaylist,
+                                    enabled = !uiState.isLoading,
+                                    modifier = Modifier.tvFocusBorder(shape = CircleShape),
+                                ) {
                                     Icon(
                                         Icons.Default.Refresh,
                                         contentDescription = stringResource(id = R.string.refresh_playlist),
@@ -239,7 +217,11 @@ fun ChannelListScreen(
                                 }
                                 TextButton(
                                     onClick = onShowSavedPlaylists,
-                                    modifier = Modifier.height(36.dp).padding(end = 4.dp),
+                                    modifier =
+                                        Modifier
+                                            .height(36.dp)
+                                            .padding(end = 4.dp)
+                                            .tvFocusBorder(shape = RoundedCornerShape(8.dp)),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 ) {
                                     Text(
@@ -268,75 +250,380 @@ fun ChannelListScreen(
                         }
                     }
 
-                if (uiState.selectedCategory == null) {
-                    if (!isLandscape) {
-                        OutlinedTextField(
-                            value = categorySearchQuery,
-                            onValueChange = { categorySearchQuery = it },
-                            label = {
-                                Text(
-                                    stringResource(id = R.string.search_categories),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Search,
-                                    contentDescription = stringResource(id = R.string.search),
-                                )
-                            },
-                            trailingIcon =
-                                if (categorySearchQuery.isNotEmpty()) {
-                                    {
-                                        IconButton(onClick = { categorySearchQuery = "" }) {
-                                            Icon(
-                                                Icons.Default.Close,
-                                                contentDescription = stringResource(id = R.string.clear_search),
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    null
-                                },
-                            textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp).height(58.dp),
-                            singleLine = true,
-                            maxLines = 1,
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                    } else {
-                        Spacer(modifier = Modifier.height(12.dp))
+                val channelsByCategory =
+                    remember(uiState.channels) {
+                        uiState.channels.groupBy { it.group }
                     }
 
-                    val searchResults by
-                        produceState(
-                            initialValue = Pair(categories, emptyList<Channel>()),
-                            key1 = categories,
-                            key2 = uiState.channels,
-                            key3 = categorySearchQuery,
-                        ) {
-                            val trimmed = categorySearchQuery.trim()
-                            if (trimmed.isEmpty()) {
-                                value = Pair(categories, emptyList())
-                            } else {
-                                delay(100L)
-                                value =
-                                    withContext(Dispatchers.Default) {
-                                        val matchedCats = FuzzySearch.search(trimmed, categories, { it })
-                                        val matchedChannels =
-                                            FuzzySearch.search(
-                                                query = trimmed,
-                                                items = uiState.channels,
-                                                selector = { it.name },
-                                                limit = 150,
-                                            )
-                                        Pair(matchedCats, matchedChannels)
+                val searchResults by
+                    produceState(
+                        initialValue = Pair(categories, emptyList<Channel>()),
+                        key1 = categories,
+                        key2 = uiState.channels,
+                        key3 = categorySearchQuery,
+                    ) {
+                        val trimmed = categorySearchQuery.trim()
+                        if (trimmed.isEmpty()) {
+                            value = Pair(categories, emptyList())
+                        } else {
+                            delay(100L)
+                            value =
+                                withContext(Dispatchers.Default) {
+                                    val matchedCats = FuzzySearch.search(trimmed, categories, { it })
+                                    val matchedChannels =
+                                        FuzzySearch.search(
+                                            query = trimmed,
+                                            items = uiState.channels,
+                                            selector = { it.name },
+                                            limit = 150,
+                                        )
+                                    Pair(matchedCats, matchedChannels)
+                                }
+                        }
+                    }
+                val filteredCategories = searchResults.first
+                val globalMatchingChannels = searchResults.second
+                val isSearching = categorySearchQuery.isNotBlank()
+
+                if (isLandscape && uiState.error == null) {
+                    val isSpecialSelection =
+                        uiState.selectedCategory == IPTVViewModel.CATEGORY_FAVORITES ||
+                            uiState.selectedCategory == IPTVViewModel.CATEGORY_RECENT
+                    val effectiveSelectedCategory =
+                        when {
+                            isSpecialSelection -> uiState.selectedCategory
+                            uiState.selectedCategory != null && uiState.selectedCategory in channelsByCategory ->
+                                uiState.selectedCategory
+                            else -> filteredCategories.firstOrNull() ?: categories.firstOrNull()
+                        }
+
+                    val displayedChannels =
+                        when {
+                            isSearching -> globalMatchingChannels
+                            effectiveSelectedCategory == IPTVViewModel.CATEGORY_FAVORITES -> uiState.favoriteChannels
+                            effectiveSelectedCategory == IPTVViewModel.CATEGORY_RECENT -> uiState.recentChannels
+                            effectiveSelectedCategory != null -> channelsByCategory[effectiveSelectedCategory].orEmpty()
+                            else -> uiState.channels
+                        }
+
+                    val emptyRightMessage =
+                        when {
+                            isSearching -> stringResource(id = R.string.no_channels_match_in_category)
+                            effectiveSelectedCategory == IPTVViewModel.CATEGORY_FAVORITES ->
+                                stringResource(id = R.string.no_favorite_channels)
+                            effectiveSelectedCategory == IPTVViewModel.CATEGORY_RECENT ->
+                                stringResource(id = R.string.no_recent_channels)
+                            else -> stringResource(id = R.string.no_channels_match_in_category)
+                        }
+
+                    val categoryListState = rememberLazyListState()
+                    val channelListState =
+                        rememberLazyListState(
+                            initialFirstVisibleItemIndex = uiState.channelListFirstVisibleIndex ?: 0,
+                            initialFirstVisibleItemScrollOffset = uiState.channelListFirstVisibleScrollOffset ?: 0,
+                        )
+                    var previousCategory by remember { mutableStateOf(effectiveSelectedCategory) }
+                    LaunchedEffect(effectiveSelectedCategory) {
+                        if (previousCategory != effectiveSelectedCategory) {
+                            previousCategory = effectiveSelectedCategory
+                            channelListState.scrollToItem(0)
+                        }
+                    }
+
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                                LazyColumn(
+                                    state = categoryListState,
+                                    modifier =
+                                        Modifier
+                                            .weight(0.25f)
+                                            .fillMaxHeight()
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (!isSearching) {
+                                        item(key = "land_cat_favorites") {
+                                            val isSelected = effectiveSelectedCategory == IPTVViewModel.CATEGORY_FAVORITES
+                                            Surface(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .tvFocusBorder(
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            focusedColor = MaterialTheme.colorScheme.tertiary,
+                                                            onFocused = {
+                                                                if (effectiveSelectedCategory != IPTVViewModel.CATEGORY_FAVORITES) {
+                                                                    onCategorySelect(IPTVViewModel.CATEGORY_FAVORITES)
+                                                                }
+                                                            },
+                                                        ).clickable { onCategorySelect(IPTVViewModel.CATEGORY_FAVORITES) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color =
+                                                    if (isSelected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                                    },
+                                                tonalElevation = if (isSelected) 4.dp else 0.dp,
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Star,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint =
+                                                            if (isSelected) {
+                                                                MaterialTheme.colorScheme.onPrimary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.primary
+                                                            },
+                                                    )
+                                                    val favLabel = stringResource(id = R.string.favorites)
+                                                    Text(
+                                                        text = "$favLabel (${uiState.favoriteChannels.size})",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        color =
+                                                            if (isSelected) {
+                                                                MaterialTheme.colorScheme.onPrimary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                                            },
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        item(key = "land_cat_recent") {
+                                            val isSelected = effectiveSelectedCategory == IPTVViewModel.CATEGORY_RECENT
+                                            Surface(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .tvFocusBorder(
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            focusedColor = MaterialTheme.colorScheme.tertiary,
+                                                            onFocused = {
+                                                                if (effectiveSelectedCategory != IPTVViewModel.CATEGORY_RECENT) {
+                                                                    onCategorySelect(IPTVViewModel.CATEGORY_RECENT)
+                                                                }
+                                                            },
+                                                        ).clickable { onCategorySelect(IPTVViewModel.CATEGORY_RECENT) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color =
+                                                    if (isSelected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                                    },
+                                                tonalElevation = if (isSelected) 4.dp else 0.dp,
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.PlayArrow,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint =
+                                                            if (isSelected) {
+                                                                MaterialTheme.colorScheme.onPrimary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.primary
+                                                            },
+                                                    )
+                                                    val recentLabel = stringResource(id = R.string.recent)
+                                                    Text(
+                                                        text = "$recentLabel (${uiState.recentChannels.size})",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        color =
+                                                            if (isSelected) {
+                                                                MaterialTheme.colorScheme.onPrimary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                                            },
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
+
+                                    if (filteredCategories.isEmpty()) {
+                                        item(key = "no_categories") {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(id = R.string.no_categories_match),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        items(filteredCategories, key = { "land_cat_$it" }) { category ->
+                                            val isSelected = !isSearching && category == effectiveSelectedCategory
+                                            Surface(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .tvFocusBorder(
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            focusedColor = MaterialTheme.colorScheme.tertiary,
+                                                            onFocused = {
+                                                                if (!isSearching && effectiveSelectedCategory != category) {
+                                                                    onCategorySelect(category)
+                                                                }
+                                                            },
+                                                        ).clickable {
+                                                            if (isSearching) {
+                                                                categorySearchQuery = ""
+                                                            }
+                                                            onCategorySelect(category)
+                                                        },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color =
+                                                    if (isSelected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                                    },
+                                                tonalElevation = if (isSelected) 4.dp else 0.dp,
+                                            ) {
+                                                Text(
+                                                    text = category,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color =
+                                                        if (isSelected) {
+                                                            MaterialTheme.colorScheme.onPrimary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        },
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            VerticalDivider(
+                                modifier = Modifier.fillMaxHeight(),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            )
+
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .weight(0.75f)
+                                        .fillMaxHeight(),
+                            ) {
+                                if (displayedChannels.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = emptyRightMessage,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                        )
+                                    }
+                                } else {
+                                    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                                        LazyColumn(
+                                            state = channelListState,
+                                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                            contentPadding = PaddingValues(vertical = 4.dp),
+                                        ) {
+                                            itemsIndexed(
+                                                items = displayedChannels,
+                                                key = { index, ch -> "land_ch_${index}_${ch.url}" },
+                                                contentType = { _, _ -> "channel" },
+                                            ) { _, channel ->
+                                                ChannelItem(
+                                                    channel = channel,
+                                                    onChannelClick = {
+                                                        onSaveScroll(
+                                                            channelListState.firstVisibleItemIndex,
+                                                            channelListState.firstVisibleItemScrollOffset,
+                                                        )
+                                                        onChannelClick(channel)
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth().height(84.dp),
+                                                    compact = true,
+                                                    onToggleFavorite = onToggleFavorite,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
-                    val filteredCategories = searchResults.first
-                    val globalMatchingChannels = searchResults.second
-                    val isSearching = categorySearchQuery.isNotBlank()
+
+                        if (uiState.isLoading && (uiState.channels.isNotEmpty() || uiState.loadingStatus.isNotBlank())) {
+                            LoadingOverlay(
+                                status = uiState.loadingStatus,
+                                progress = uiState.loadingProgress,
+                                hasContent = uiState.channels.isNotEmpty(),
+                            )
+                        }
+                    }
+                    return@Column
+                }
+
+                if (uiState.selectedCategory == null) {
+                    OutlinedTextField(
+                        value = categorySearchQuery,
+                        onValueChange = { categorySearchQuery = it },
+                        label = {
+                            Text(
+                                stringResource(id = R.string.search_categories),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = stringResource(id = R.string.search),
+                            )
+                        },
+                        trailingIcon =
+                            if (categorySearchQuery.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { categorySearchQuery = "" }) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(id = R.string.clear_search),
+                                        )
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp).height(58.dp),
+                        singleLine = true,
+                        maxLines = 1,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     val gridState =
                         rememberLazyGridState(
@@ -357,22 +644,105 @@ fun ChannelListScreen(
                         }
                     } else {
                         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                            val config = LocalConfiguration.current
-                            val gridIsLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-                            val categoryColumns =
-                                if (gridIsLandscape) {
-                                    GridCells.Fixed(4)
-                                } else {
-                                    GridCells.Fixed(2)
-                                }
-
                             LazyVerticalGrid(
                                 state = gridState,
-                                columns = categoryColumns,
+                                columns = GridCells.Fixed(2),
                                 modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                if (!isSearching) {
+                                    item(key = "cat_favorites", contentType = "special_category") {
+                                        Card(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .height(64.dp)
+                                                    .tvFocusBorder(shape = RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        onSaveScroll(
+                                                            gridState.firstVisibleItemIndex,
+                                                            gridState.firstVisibleItemScrollOffset,
+                                                        )
+                                                        onCategorySelect(IPTVViewModel.CATEGORY_FAVORITES)
+                                                    },
+                                            colors =
+                                                CardDefaults.cardColors(
+                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                ),
+                                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.fillMaxSize().padding(8.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Star,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                val favLabel = stringResource(id = R.string.favorites)
+                                                Text(
+                                                    text = "$favLabel (${uiState.favoriteChannels.size})",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    item(key = "cat_recent", contentType = "special_category") {
+                                        Card(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .height(64.dp)
+                                                    .tvFocusBorder(shape = RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        onSaveScroll(
+                                                            gridState.firstVisibleItemIndex,
+                                                            gridState.firstVisibleItemScrollOffset,
+                                                        )
+                                                        onCategorySelect(IPTVViewModel.CATEGORY_RECENT)
+                                                    },
+                                            colors =
+                                                CardDefaults.cardColors(
+                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                ),
+                                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.fillMaxSize().padding(8.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.PlayArrow,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                val recentLabel = stringResource(id = R.string.recent)
+                                                Text(
+                                                    text = "$recentLabel (${uiState.recentChannels.size})",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
                                 if (isSearching && filteredCategories.isNotEmpty()) {
                                     item(
                                         key = "header_categories",
@@ -391,13 +761,17 @@ fun ChannelListScreen(
                                 items(filteredCategories, key = { "cat_$it" }, contentType = { "category" }) { category ->
                                     Card(
                                         modifier =
-                                            Modifier.fillMaxWidth().height(64.dp).clickable {
-                                                onSaveScroll(
-                                                    gridState.firstVisibleItemIndex,
-                                                    gridState.firstVisibleItemScrollOffset,
-                                                )
-                                                onCategorySelect(category)
-                                            },
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(64.dp)
+                                                .tvFocusBorder(shape = RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    onSaveScroll(
+                                                        gridState.firstVisibleItemIndex,
+                                                        gridState.firstVisibleItemScrollOffset,
+                                                    )
+                                                    onCategorySelect(category)
+                                                },
                                         colors =
                                             CardDefaults.cardColors(
                                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -435,7 +809,7 @@ fun ChannelListScreen(
                                     itemsIndexed(
                                         items = globalMatchingChannels,
                                         key = { index, ch -> "global_ch_${index}_${ch.url}" },
-                                        span = { _, _ -> GridItemSpan(if (gridIsLandscape) 2 else maxLineSpan) },
+                                        span = { _, _ -> GridItemSpan(maxLineSpan) },
                                         contentType = { _, _ -> "channel" },
                                     ) { _, channel ->
                                         ChannelItem(
@@ -448,7 +822,8 @@ fun ChannelListScreen(
                                                 onChannelClick(channel)
                                             },
                                             modifier = Modifier.fillMaxWidth().height(88.dp),
-                                            compact = gridIsLandscape,
+                                            compact = false,
+                                            onToggleFavorite = onToggleFavorite,
                                         )
                                     }
                                 }
@@ -456,50 +831,48 @@ fun ChannelListScreen(
                         }
                     }
                 } else {
-                    if (!isLandscape) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = uiState.searchQuery,
-                                onValueChange = onSearchQueryChange,
-                                label = {
-                                    Text(
-                                        stringResource(id = R.string.search_channels),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.Search,
-                                        contentDescription = stringResource(id = R.string.search),
-                                    )
-                                },
-                                trailingIcon =
-                                    if (uiState.searchQuery.isNotEmpty()) {
-                                        {
-                                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                                Icon(
-                                                    Icons.Default.Close,
-                                                    contentDescription = stringResource(id = R.string.clear_search),
-                                                )
-                                            }
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            label = {
+                                Text(
+                                    stringResource(id = R.string.search_channels),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Search,
+                                    contentDescription = stringResource(id = R.string.search),
+                                )
+                            },
+                            trailingIcon =
+                                if (uiState.searchQuery.isNotEmpty()) {
+                                    {
+                                        IconButton(onClick = { onSearchQueryChange("") }) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = stringResource(id = R.string.clear_search),
+                                            )
                                         }
-                                    } else {
-                                        null
-                                    },
-                                textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                modifier = Modifier.fillMaxWidth().height(58.dp),
-                                singleLine = true,
-                                maxLines = 1,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
+                                    }
+                                } else {
+                                    null
+                                },
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            modifier = Modifier.fillMaxWidth().height(58.dp),
+                            singleLine = true,
+                            maxLines = 1,
+                        )
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
 
@@ -560,73 +933,46 @@ fun ChannelListScreen(
                     uiState.selectedCategory != null -> {
                         val filteredChannels = uiState.filteredChannels
                         if (filteredChannels.isEmpty()) {
+                            val emptyMessage =
+                                when {
+                                    uiState.searchQuery.isNotBlank() ->
+                                        stringResource(id = R.string.no_channels_match_in_category)
+                                    uiState.selectedCategory == IPTVViewModel.CATEGORY_FAVORITES ->
+                                        stringResource(id = R.string.no_favorite_channels)
+                                    uiState.selectedCategory == IPTVViewModel.CATEGORY_RECENT ->
+                                        stringResource(id = R.string.no_recent_channels)
+                                    else -> stringResource(id = R.string.no_channels_match_in_category)
+                                }
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center,
-                            ) { Text(stringResource(id = R.string.no_channels_match_in_category)) }
+                            ) { Text(emptyMessage) }
                         } else {
-                            val configuration = LocalConfiguration.current
-                            if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                                val gridState =
-                                    rememberLazyGridState(
-                                        initialFirstVisibleItemIndex = uiState.channelListFirstVisibleIndex ?: 0,
-                                        initialFirstVisibleItemScrollOffset = uiState.channelListFirstVisibleScrollOffset ?: 0,
-                                    )
+                            val listState =
+                                rememberLazyListState(
+                                    initialFirstVisibleItemIndex = uiState.channelListFirstVisibleIndex ?: 0,
+                                    initialFirstVisibleItemScrollOffset = uiState.channelListFirstVisibleScrollOffset ?: 0,
+                                )
 
-                                CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                                    LazyVerticalGrid(
-                                        state = gridState,
-                                        columns = GridCells.Fixed(3),
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        itemsIndexed(
-                                            items = filteredChannels,
-                                            key = { index, ch -> "${index}_${ch.url}" },
-                                            contentType = { _, _ -> "channel" },
-                                        ) { _, channel ->
-                                            ChannelItem(
-                                                channel = channel,
-                                                onChannelClick = {
-                                                    onSaveScroll(
-                                                        gridState.firstVisibleItemIndex,
-                                                        gridState.firstVisibleItemScrollOffset,
-                                                    )
-                                                    onChannelClick(channel)
-                                                },
-                                                modifier = Modifier.fillMaxWidth().height(88.dp),
-                                                compact = true,
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                val listState =
-                                    rememberLazyListState(
-                                        initialFirstVisibleItemIndex = uiState.channelListFirstVisibleIndex ?: 0,
-                                        initialFirstVisibleItemScrollOffset = uiState.channelListFirstVisibleScrollOffset ?: 0,
-                                    )
-
-                                CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                                    LazyColumn(state = listState) {
-                                        itemsIndexed(
-                                            items = filteredChannels,
-                                            key = { index, ch -> "${index}_${ch.url}" },
-                                            contentType = { _, _ -> "channel" },
-                                        ) { _, channel ->
-                                            ChannelItem(
-                                                channel = channel,
-                                                onChannelClick = {
-                                                    onSaveScroll(
-                                                        listState.firstVisibleItemIndex,
-                                                        listState.firstVisibleItemScrollOffset,
-                                                    )
-                                                    onChannelClick(channel)
-                                                },
-                                                modifier = Modifier.fillMaxWidth().height(88.dp),
-                                            )
-                                        }
+                            CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                                LazyColumn(state = listState) {
+                                    itemsIndexed(
+                                        items = filteredChannels,
+                                        key = { index, ch -> "${index}_${ch.url}" },
+                                        contentType = { _, _ -> "channel" },
+                                    ) { _, channel ->
+                                        ChannelItem(
+                                            channel = channel,
+                                            onChannelClick = {
+                                                onSaveScroll(
+                                                    listState.firstVisibleItemIndex,
+                                                    listState.firstVisibleItemScrollOffset,
+                                                )
+                                                onChannelClick(channel)
+                                            },
+                                            modifier = Modifier.fillMaxWidth().height(88.dp),
+                                            onToggleFavorite = onToggleFavorite,
+                                        )
                                     }
                                 }
                             }

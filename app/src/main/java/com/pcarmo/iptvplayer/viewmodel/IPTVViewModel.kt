@@ -22,6 +22,8 @@ import kotlinx.coroutines.withContext
 data class IPTVUiState(
     val channels: List<Channel> = emptyList(),
     val filteredChannels: List<Channel> = emptyList(),
+    val favoriteChannels: List<Channel> = emptyList(),
+    val recentChannels: List<Channel> = emptyList(),
     val selectedChannel: Channel? = null,
     val isLoading: Boolean = false,
     val loadingStatus: String = "",
@@ -51,6 +53,8 @@ class IPTVViewModel(
     private val repository = IPTVRepository(application)
     private var filterJob: Job? = null
     private var syncJob: Job? = null
+    private var favoritesJob: Job? = null
+    private var recentJob: Job? = null
 
     private val _uiState = MutableStateFlow(IPTVUiState())
     val uiState: StateFlow<IPTVUiState> = _uiState.asStateFlow()
@@ -71,6 +75,7 @@ class IPTVViewModel(
                     _uiState.value.copy(
                         activePlaylistId = active?.id,
                     )
+                observeUserChannelLists(active?.id)
             }
         }
 
@@ -260,6 +265,91 @@ class IPTVViewModel(
         }
     }
 
+    fun switchToNextChannel() {
+        switchChannelByOffset(1)
+    }
+
+    fun switchToPreviousChannel() {
+        switchChannelByOffset(-1)
+    }
+
+    private fun switchChannelByOffset(offset: Int) {
+        val current = _uiState.value
+        val activeChannel = current.selectedChannel ?: return
+        val list = current.filteredChannels.ifEmpty { current.channels }
+        if (list.size <= 1) return
+        val index =
+            list.indexOfFirst {
+                (activeChannel.dbId > 0L && it.dbId == activeChannel.dbId) || it.url == activeChannel.url
+            }
+        if (index == -1) return
+        val nextIndex = (index + offset + list.size) % list.size
+        selectChannel(list[nextIndex])
+    }
+
+    fun toggleFavorite(channel: Channel) {
+        if (channel.dbId <= 0L) return
+        val newFavorite = !channel.isFavorite
+
+        val current = _uiState.value
+        val updatedChannels =
+            current.channels.map { ch ->
+                if (ch.dbId == channel.dbId) ch.copy(isFavorite = newFavorite) else ch
+            }
+        val updatedFiltered =
+            current.filteredChannels.map { ch ->
+                if (ch.dbId == channel.dbId) ch.copy(isFavorite = newFavorite) else ch
+            }
+        val updatedSelected =
+            current.selectedChannel?.let { sel ->
+                if (sel.dbId == channel.dbId) sel.copy(isFavorite = newFavorite) else sel
+            }
+        _uiState.value =
+            current.copy(
+                channels = updatedChannels,
+                filteredChannels = updatedFiltered,
+                selectedChannel = updatedSelected,
+            )
+
+        viewModelScope.launch {
+            repository.setFavorite(channel.dbId, newFavorite)
+        }
+    }
+
+    private fun observeUserChannelLists(playlistId: String?) {
+        favoritesJob?.cancel()
+        recentJob?.cancel()
+
+        if (playlistId == null) {
+            _uiState.value =
+                _uiState.value.copy(
+                    favoriteChannels = emptyList(),
+                    recentChannels = emptyList(),
+                )
+            return
+        }
+
+        favoritesJob =
+            viewModelScope.launch {
+                repository.observeFavorites(playlistId).collect { favorites ->
+                    _uiState.value = _uiState.value.copy(favoriteChannels = favorites)
+                    if (_uiState.value.selectedCategory == CATEGORY_FAVORITES) {
+                        filterChannels()
+                    }
+                }
+            }
+
+        recentJob =
+            viewModelScope.launch {
+                repository.observeRecentlyWatched(playlistId).collect { recent ->
+                    _uiState.value = _uiState.value.copy(recentChannels = recent)
+                    if (_uiState.value.selectedCategory == CATEGORY_RECENT) {
+                        filterChannels()
+                    }
+                }
+            }
+    }
+
     fun saveChannelListScroll(
         index: Int,
         offset: Int,
@@ -324,10 +414,11 @@ class IPTVViewModel(
                 val filtered =
                     withContext(Dispatchers.Default) {
                         val groupFiltered =
-                            if (group == "All") {
-                                channels
-                            } else {
-                                channels.filter { it.group == group }
+                            when (group) {
+                                "All" -> channels
+                                CATEGORY_FAVORITES -> currentState.favoriteChannels
+                                CATEGORY_RECENT -> currentState.recentChannels
+                                else -> channels.filter { it.group == group }
                             }
                         if (query.isBlank()) {
                             groupFiltered
@@ -359,5 +450,10 @@ class IPTVViewModel(
     fun refreshCurrentPlaylist() {
         val activePlaylistId = _uiState.value.activePlaylistId ?: return
         syncPlaylist(activePlaylistId, forceRefresh = true)
+    }
+
+    companion object {
+        const val CATEGORY_FAVORITES = "__FAVORITES__"
+        const val CATEGORY_RECENT = "__RECENT__"
     }
 }

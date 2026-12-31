@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.model.PlaylistConfig
+import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,7 +119,10 @@ fun SavedPlaylistsScreen(
                 Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.fillMaxHeight().padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onBack) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.tvFocusBorder(shape = CircleShape),
+                            ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = stringResource(id = R.string.back),
@@ -135,7 +141,10 @@ fun SavedPlaylistsScreen(
                     Box(modifier = Modifier.fillMaxHeight().padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) {
                         if (!playlists.isEmpty()) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                                IconButton(onClick = { showAddMenu = true }) {
+                                IconButton(
+                                    onClick = { showAddMenu = true },
+                                    modifier = Modifier.tvFocusBorder(shape = CircleShape),
+                                ) {
                                     Icon(
                                         Icons.Default.Add,
                                         contentDescription = stringResource(id = R.string.add_playlist),
@@ -188,9 +197,18 @@ fun SavedPlaylistsScreen(
                 ) {
                     Text(stringResource(id = R.string.no_playlists_saved))
                     Spacer(modifier = Modifier.height(16.dp))
-                    Button(onClick = { showXtreamDialog = true }) { Text(stringResource(id = R.string.add_xtream_code)) }
-                    Button(onClick = { showM3UDialog = true }) { Text(stringResource(id = R.string.add_m3u_url)) }
-                    Button(onClick = { onAddSamplePlaylist() }) { Text(stringResource(id = R.string.add_sample_playlist)) }
+                    Button(
+                        onClick = { showXtreamDialog = true },
+                        modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(20.dp)),
+                    ) { Text(stringResource(id = R.string.add_xtream_code)) }
+                    Button(
+                        onClick = { showM3UDialog = true },
+                        modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(20.dp)),
+                    ) { Text(stringResource(id = R.string.add_m3u_url)) }
+                    Button(
+                        onClick = { onAddSamplePlaylist() },
+                        modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(20.dp)),
+                    ) { Text(stringResource(id = R.string.add_sample_playlist)) }
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -212,7 +230,10 @@ fun SavedPlaylistsScreen(
                                         )
                                     }
                                     else -> {
-                                        Button(onClick = { onSelectPlaylist(playlist.id) }) {
+                                        Button(
+                                            onClick = { onSelectPlaylist(playlist.id) },
+                                            modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(20.dp)),
+                                        ) {
                                             Text(stringResource(id = R.string.set_active))
                                         }
                                     }
@@ -234,7 +255,10 @@ fun SavedPlaylistsScreen(
                                     .padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            TextButton(onClick = { onDeletePlaylist(playlist.id) }) {
+                            TextButton(
+                                onClick = { onDeletePlaylist(playlist.id) },
+                                modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(8.dp)),
+                            ) {
                                 Text(stringResource(id = R.string.delete))
                             }
                         }

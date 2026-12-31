@@ -1,5 +1,6 @@
 package com.pcarmo.iptvplayer
 
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -21,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
@@ -52,12 +54,13 @@ fun IptvApp() {
 
     var showExitDialog by remember { mutableStateOf(false) }
     val activity = LocalActivity.current
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     BackHandler(enabled = true) {
         when {
             uiState.currentScreen == Screen.VideoPlayer -> viewModel.clearSelectedChannel()
             uiState.currentScreen == Screen.SavedPlaylists -> viewModel.navigateToChannelList()
-            uiState.selectedCategory != null -> viewModel.clearSelectedCategory()
+            !isLandscape && uiState.selectedCategory != null -> viewModel.clearSelectedCategory()
             else -> showExitDialog = true
         }
     }
@@ -76,6 +79,9 @@ fun IptvApp() {
                             channel = channel,
                             onBackClick = { viewModel.clearSelectedChannel() },
                             orientationBeforeStream = uiState.orientationBeforeStream,
+                            onToggleFavorite = { viewModel.toggleFavorite(channel) },
+                            onPreviousChannel = { viewModel.switchToPreviousChannel() },
+                            onNextChannel = { viewModel.switchToNextChannel() },
                         )
                     }
                 }
@@ -102,6 +108,7 @@ fun IptvApp() {
                     ChannelListScreen(
                         uiState = uiState,
                         onChannelClick = { channel -> viewModel.selectChannel(channel) },
+                        onToggleFavorite = { channel -> viewModel.toggleFavorite(channel) },
                         onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) },
                         onCategorySelect = { category -> viewModel.selectGroup(category) },
                         onShowSavedPlaylists = { viewModel.navigateToSavedPlaylists() },

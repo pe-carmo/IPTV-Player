@@ -5,11 +5,14 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
-import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +22,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,12 +44,20 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -59,6 +75,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.model.Channel
+import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
 import com.pcarmo.iptvplayer.viewmodel.PlaybackError
 import com.pcarmo.iptvplayer.viewmodel.VideoPlayerViewModel
 import kotlinx.coroutines.delay
@@ -69,6 +86,9 @@ fun VideoPlayerScreen(
     channel: Channel,
     onBackClick: () -> Unit,
     orientationBeforeStream: Int? = null,
+    onToggleFavorite: () -> Unit = {},
+    onPreviousChannel: () -> Unit = {},
+    onNextChannel: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -93,8 +113,18 @@ fun VideoPlayerScreen(
     val exoPlayer = vm.exoPlayer
     val playbackError by vm.playbackError.collectAsState()
 
+    var controlsVisible by remember { mutableStateOf(true) }
+    var rotationLocked by remember { mutableStateOf(false) }
+    var interactionNonce by remember { mutableIntStateOf(0) }
+
+    val rootFocusRequester = remember { FocusRequester() }
+    val primaryControlFocusRequester = remember { FocusRequester() }
+    val retryButtonFocusRequester = remember { FocusRequester() }
+
     LaunchedEffect(channel.url) {
         vm.setUrl(channel.url)
+        controlsVisible = true
+        interactionNonce++
     }
 
     DisposableEffect(Unit) {
@@ -121,9 +151,14 @@ fun VideoPlayerScreen(
     }
 
     BackHandler {
-        vm.stopPlayback(clear = true)
-        restoreAndUnlock(orientationBeforeStream)
-        onBackClick()
+        if (controlsVisible && playbackError == null) {
+            controlsVisible = false
+            runCatching { rootFocusRequester.requestFocus() }
+        } else {
+            vm.stopPlayback(clear = true)
+            restoreAndUnlock(orientationBeforeStream)
+            onBackClick()
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -153,44 +188,110 @@ fun VideoPlayerScreen(
         }
     }
 
-    var controlsVisible by remember { mutableStateOf(true) }
-    var rotationLocked by remember { mutableStateOf(false) }
-
-    LaunchedEffect(controlsVisible) {
-        if (controlsVisible) {
-            delay(3000L)
+    LaunchedEffect(controlsVisible, interactionNonce, playbackError) {
+        if (controlsVisible && playbackError == null) {
+            delay(5_000L)
             controlsVisible = false
+            runCatching { rootFocusRequester.requestFocus() }
         }
+    }
+
+    LaunchedEffect(controlsVisible, playbackError) {
+        when {
+            playbackError != null -> runCatching { retryButtonFocusRequester.requestFocus() }
+            controlsVisible -> runCatching { primaryControlFocusRequester.requestFocus() }
+            else -> runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
+
+    fun togglePlayPause() {
+        if (exoPlayer.isPlaying) {
+            exoPlayer.pause()
+        } else {
+            exoPlayer.play()
+        }
+        controlsVisible = true
+        interactionNonce++
     }
 
     Box(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(Color.Black),
+                .background(Color.Black)
+                .focusRequester(rootFocusRequester)
+                .focusable()
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                ) {
+                    controlsVisible = !controlsVisible
+                    if (controlsVisible) {
+                        interactionNonce++
+                    }
+                }.onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (playbackError != null) return@onPreviewKeyEvent false
+
+                    when (keyEvent.key) {
+                        Key.ChannelUp -> {
+                            onNextChannel()
+                            true
+                        }
+                        Key.ChannelDown -> {
+                            onPreviousChannel()
+                            true
+                        }
+                        Key.MediaPlayPause, Key.Spacebar -> {
+                            togglePlayPause()
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            if (!controlsVisible) {
+                                onPreviousChannel()
+                                true
+                            } else {
+                                interactionNonce++
+                                false
+                            }
+                        }
+                        Key.DirectionDown -> {
+                            if (!controlsVisible) {
+                                onNextChannel()
+                                true
+                            } else {
+                                interactionNonce++
+                                false
+                            }
+                        }
+                        Key.DirectionCenter, Key.Enter, Key.Menu, Key.DirectionLeft, Key.DirectionRight -> {
+                            if (!controlsVisible) {
+                                controlsVisible = true
+                                interactionNonce++
+                                true
+                            } else {
+                                interactionNonce++
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                },
     ) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exoPlayer
-                    useController = true
-                    controllerShowTimeoutMs = 3000
-                    setControllerVisibilityListener(
-                        PlayerView.ControllerVisibilityListener { visible ->
-                            controlsVisible = (visible == View.VISIBLE)
-                        },
-                    )
+                    useController = false
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 }
             },
             modifier = Modifier.fillMaxSize(),
             update = { view ->
                 view.player = exoPlayer
-                view.controllerShowTimeoutMs = 3000
-                view.setControllerVisibilityListener(
-                    PlayerView.ControllerVisibilityListener { visible ->
-                        controlsVisible = (visible == View.VISIBLE)
-                    },
-                )
+                view.useController = false
             },
         )
 
@@ -202,9 +303,9 @@ fun VideoPlayerScreen(
                         .padding(16.dp),
                 colors =
                     CardDefaults.cardColors(
-                        containerColor = Color.Black.copy(alpha = 0.7f),
+                        containerColor = Color.Black.copy(alpha = 0.78f),
                     ),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(10.dp),
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -216,11 +317,84 @@ fun VideoPlayerScreen(
                             restoreAndUnlock(orientationBeforeStream)
                             onBackClick()
                         },
+                        modifier = Modifier.tvFocusBorder(shape = CircleShape, focusedColor = Color.White),
                         colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(id = R.string.back),
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            interactionNonce++
+                            onPreviousChannel()
+                        },
+                        modifier = Modifier.tvFocusBorder(shape = CircleShape, focusedColor = Color.White),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = stringResource(id = R.string.previous_channel),
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { togglePlayPause() },
+                        modifier =
+                            Modifier
+                                .focusRequester(primaryControlFocusRequester)
+                                .tvFocusBorder(shape = CircleShape, focusedColor = Color.White),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(id = R.string.play_pause),
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            interactionNonce++
+                            onNextChannel()
+                        },
+                        modifier = Modifier.tvFocusBorder(shape = CircleShape, focusedColor = Color.White),
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = stringResource(id = R.string.next_channel),
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            interactionNonce++
+                            onToggleFavorite()
+                        },
+                        modifier = Modifier.tvFocusBorder(shape = CircleShape, focusedColor = Color.White),
+                        colors =
+                            IconButtonDefaults.iconButtonColors(
+                                contentColor =
+                                    if (channel.isFavorite) {
+                                        Color(0xFFFFC107)
+                                    } else {
+                                        Color.White
+                                    },
+                            ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription =
+                                stringResource(
+                                    id =
+                                        if (channel.isFavorite) {
+                                            R.string.remove_from_favorites
+                                        } else {
+                                            R.string.add_to_favorites
+                                        },
+                                ),
                         )
                     }
 
@@ -253,6 +427,7 @@ fun VideoPlayerScreen(
                             }
                             controlsVisible = false
                         },
+                        modifier = Modifier.tvFocusBorder(shape = CircleShape, focusedColor = Color.White),
                         colors =
                             IconButtonDefaults.iconButtonColors(
                                 contentColor =
@@ -341,14 +516,23 @@ fun VideoPlayerScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { vm.retry() }) {
+                            Button(
+                                onClick = { vm.retry() },
+                                modifier =
+                                    Modifier
+                                        .focusRequester(retryButtonFocusRequester)
+                                        .tvFocusBorder(shape = RoundedCornerShape(20.dp), focusedColor = Color.White),
+                            ) {
                                 Text(stringResource(id = R.string.retry), color = Color.White)
                             }
-                            OutlinedButton(onClick = {
-                                vm.stopPlayback(clear = true)
-                                restoreAndUnlock(orientationBeforeStream)
-                                onBackClick()
-                            }) {
+                            OutlinedButton(
+                                onClick = {
+                                    vm.stopPlayback(clear = true)
+                                    restoreAndUnlock(orientationBeforeStream)
+                                    onBackClick()
+                                },
+                                modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(20.dp), focusedColor = Color.White),
+                            ) {
                                 Text(stringResource(id = R.string.back), color = Color.White)
                             }
                         }
