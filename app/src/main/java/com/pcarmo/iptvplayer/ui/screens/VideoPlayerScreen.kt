@@ -49,10 +49,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -88,9 +90,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -99,6 +98,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.model.Channel
+import com.pcarmo.iptvplayer.model.ChannelEpg
+import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
+import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
 import com.pcarmo.iptvplayer.ui.components.PlayerChannelsOverlay
 import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
 import com.pcarmo.iptvplayer.viewmodel.AvailableTracks
@@ -116,6 +118,9 @@ fun VideoPlayerScreen(
     allChannels: List<Channel> = emptyList(),
     favoriteChannels: List<Channel> = emptyList(),
     recentChannels: List<Channel> = emptyList(),
+    epg: ChannelEpg? = null,
+    epgByChannelId: Map<String, ChannelEpg> = emptyMap(),
+    onRequestEpg: (Channel) -> Unit = {},
     onBackClick: () -> Unit,
     orientationBeforeStream: Int? = null,
     isInPipMode: Boolean = false,
@@ -157,16 +162,9 @@ fun VideoPlayerScreen(
 
     DisposableEffect(activity) {
         val window = activity?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-
-        controller?.let {
-            it.hide(WindowInsetsCompat.Type.systemBars())
-            it.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         onDispose {
-            controller?.show(WindowInsetsCompat.Type.systemBars())
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
@@ -174,6 +172,7 @@ fun VideoPlayerScreen(
     val vm: VideoPlayerViewModel = viewModel()
     val exoPlayer = vm.exoPlayer
     val playbackError by vm.playbackError.collectAsState()
+    val isBuffering by vm.isBuffering.collectAsState()
     val resizeMode by vm.resizeMode.collectAsState()
     val availableTracks by vm.availableTracks.collectAsState()
 
@@ -535,6 +534,39 @@ fun VideoPlayerScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        val nowProgram = epg?.nowPlaying
+                        val nextProgram = epg?.upNext
+                        if (nowProgram != null) {
+                            val progress = nowProgram.progressAt(System.currentTimeMillis())
+                            Text(
+                                text = stringResource(id = R.string.now_playing_prefix, nowProgram.title),
+                                color = Color(0xFFFFD54F),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth(0.75f)
+                                        .padding(top = 3.dp, bottom = 2.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(2.dp)),
+                                color = Color(0xFFFFB300),
+                                trackColor = Color.White.copy(alpha = 0.25f),
+                            )
+                        }
+                        if (nextProgram != null) {
+                            Text(
+                                text = stringResource(id = R.string.up_next_prefix, nextProgram.title),
+                                color = Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
 
                     IconButton(
@@ -789,6 +821,14 @@ fun VideoPlayerScreen(
             }
         }
 
+        if (isBuffering && playbackError == null) {
+            CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.Center).size(48.dp),
+                color = Color.White,
+                strokeWidth = 4.dp,
+            )
+        }
+
         playbackError?.let { error ->
             Box(
                 modifier =
@@ -823,25 +863,21 @@ fun VideoPlayerScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
+                            AppPrimaryButton(
+                                text = stringResource(id = R.string.retry),
                                 onClick = { vm.retry() },
-                                modifier =
-                                    Modifier
-                                        .focusRequester(retryButtonFocusRequester)
-                                        .tvFocusBorder(shape = RoundedCornerShape(20.dp), focusedColor = Color.White),
-                            ) {
-                                Text(stringResource(id = R.string.retry), color = Color.White)
-                            }
-                            OutlinedButton(
+                                focusedBorderColor = Color.White,
+                                modifier = Modifier.focusRequester(retryButtonFocusRequester),
+                            )
+                            AppSecondaryButton(
+                                text = stringResource(id = R.string.back),
+                                focusedBorderColor = Color.White,
                                 onClick = {
                                     vm.stopPlayback(clear = true)
                                     restoreAndUnlock(orientationBeforeStream)
                                     onBackClick()
                                 },
-                                modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(20.dp), focusedColor = Color.White),
-                            ) {
-                                Text(stringResource(id = R.string.back), color = Color.White)
-                            }
+                            )
                         }
                     }
                 }
@@ -866,6 +902,8 @@ fun VideoPlayerScreen(
                 allChannels = allChannels,
                 favoriteChannels = favoriteChannels,
                 recentChannels = recentChannels,
+                epgByChannelId = epgByChannelId,
+                onRequestEpg = onRequestEpg,
                 onSelectChannel = { next ->
                     persistCurrentProgress()
                     onSelectChannel(next)
@@ -996,12 +1034,10 @@ private fun TrackSelectionDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            AppSecondaryButton(
+                text = stringResource(id = R.string.close),
                 onClick = onDismiss,
-                modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(8.dp)),
-            ) {
-                Text(stringResource(id = R.string.close))
-            }
+            )
         },
     )
 }

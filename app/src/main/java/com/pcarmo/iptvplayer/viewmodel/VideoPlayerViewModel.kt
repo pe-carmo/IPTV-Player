@@ -117,6 +117,9 @@ class VideoPlayerViewModel(
     private val _playbackError = MutableStateFlow<PlaybackError?>(null)
     val playbackError: StateFlow<PlaybackError?> = _playbackError.asStateFlow()
 
+    private val _isBuffering = MutableStateFlow(false)
+    val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
+
     private val _resizeMode = MutableStateFlow(ResizeModeOption.FIT)
     val resizeMode: StateFlow<ResizeModeOption> = _resizeMode.asStateFlow()
 
@@ -132,6 +135,7 @@ class VideoPlayerViewModel(
     private val playerListener =
         object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                _isBuffering.value = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     _playbackError.value = null
                     fallbackState.onPlaybackReady()
@@ -181,6 +185,7 @@ class VideoPlayerViewModel(
                 }
 
                 val httpCause = findHttpStatusCause(error)
+                _isBuffering.value = false
                 _playbackError.value =
                     if (httpCause != null) {
                         PlaybackError.HttpError(httpCause.responseCode)
@@ -379,6 +384,7 @@ class VideoPlayerViewModel(
         initialPositionMs: Long = 0L,
     ) {
         _playbackError.value = null
+        _isBuffering.value = true
         exoPlayer.stop()
         evictIdleConnections()
         val mediaItemBuilder = MediaItem.Builder().setUri(url)
@@ -397,6 +403,7 @@ class VideoPlayerViewModel(
 
     fun retry() {
         _playbackError.value = null
+        _isBuffering.value = true
         fallbackState.reset()
         exoPlayer.seekToDefaultPosition()
         exoPlayer.playWhenReady = true
@@ -417,6 +424,7 @@ class VideoPlayerViewModel(
 
     fun stopPlayback(clear: Boolean = false) {
         _playbackError.value = null
+        _isBuffering.value = false
         exoPlayer.playWhenReady = false
         exoPlayer.stop()
         if (clear) {

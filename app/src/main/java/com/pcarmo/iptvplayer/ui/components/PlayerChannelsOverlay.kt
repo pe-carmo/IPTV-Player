@@ -28,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +56,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.model.Channel
+import com.pcarmo.iptvplayer.model.ChannelEpg
 
 private const val OVERLAY_ALL = "__OVERLAY_ALL__"
 private const val OVERLAY_FAVORITES = "__OVERLAY_FAVORITES__"
@@ -72,6 +74,8 @@ fun PlayerChannelsOverlay(
     allChannels: List<Channel>,
     favoriteChannels: List<Channel>,
     recentChannels: List<Channel>,
+    epgByChannelId: Map<String, ChannelEpg> = emptyMap(),
+    onRequestEpg: (Channel) -> Unit = {},
     onSelectChannel: (Channel) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -260,8 +264,12 @@ fun PlayerChannelsOverlay(
                             val isCurrent =
                                 (currentChannel.dbId > 0L && ch.dbId == currentChannel.dbId) ||
                                     ch.url == currentChannel.url
+                            LaunchedEffect(ch.id) {
+                                onRequestEpg(ch)
+                            }
                             OverlayChannelRow(
                                 channel = ch,
+                                epg = epgByChannelId[ch.id.lowercase()],
                                 isCurrent = isCurrent,
                                 activeHighlight = activeHighlight,
                                 onClick = {
@@ -319,8 +327,12 @@ fun PlayerChannelsOverlay(
                         val isCurrent =
                             (currentChannel.dbId > 0L && ch.dbId == currentChannel.dbId) ||
                                 ch.url == currentChannel.url
+                        LaunchedEffect(ch.id) {
+                            onRequestEpg(ch)
+                        }
                         OverlayChannelRow(
                             channel = ch,
+                            epg = epgByChannelId[ch.id.lowercase()],
                             isCurrent = isCurrent,
                             activeHighlight = activeHighlight,
                             onClick = {
@@ -338,6 +350,7 @@ fun PlayerChannelsOverlay(
 @Composable
 private fun OverlayChannelRow(
     channel: Channel,
+    epg: ChannelEpg?,
     isCurrent: Boolean,
     activeHighlight: Color,
     onClick: () -> Unit,
@@ -397,7 +410,28 @@ private fun OverlayChannelRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (channel.group.isNotEmpty()) {
+            val nowProgram = epg?.nowPlaying
+            if (nowProgram != null) {
+                val progress = nowProgram.progressAt(System.currentTimeMillis())
+                Text(
+                    text = nowProgram.title,
+                    color = Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 3.dp)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                    color = Color(0xFFFFB300),
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                )
+            } else if (channel.group.isNotEmpty()) {
                 Text(
                     text = channel.group,
                     color = Color.White.copy(alpha = 0.7f),

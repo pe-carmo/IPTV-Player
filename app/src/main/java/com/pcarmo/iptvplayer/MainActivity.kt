@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -13,11 +14,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,8 +33,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
+import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
+import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
 import com.pcarmo.iptvplayer.ui.screens.ChannelListScreen
 import com.pcarmo.iptvplayer.ui.screens.HomeScreen
 import com.pcarmo.iptvplayer.ui.screens.SavedPlaylistsScreen
@@ -50,6 +58,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         setContent {
             IptvApp(
                 isInPipMode = isInPipModeState,
@@ -127,6 +139,19 @@ fun IptvApp(
     var showExitDialog by remember { mutableStateOf(false) }
     val activity = LocalActivity.current
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isImmersiveFullscreen = isLandscape || uiState.currentScreen == Screen.VideoPlayer
+
+    LaunchedEffect(activity, isImmersiveFullscreen) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (isImmersiveFullscreen) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
 
     BackHandler(enabled = true) {
         when {
@@ -141,7 +166,15 @@ fun IptvApp(
     }
 
     IptvPlayerTheme(darkTheme = darkTheme) {
-        Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets =
+                if (isImmersiveFullscreen) {
+                    WindowInsets(0, 0, 0, 0)
+                } else {
+                    ScaffoldDefaults.contentWindowInsets
+                },
+        ) { innerPadding ->
             Box(
                 modifier =
                     Modifier
@@ -165,6 +198,9 @@ fun IptvApp(
                                 allChannels = uiState.channels,
                                 favoriteChannels = uiState.favoriteChannels,
                                 recentChannels = uiState.recentChannels,
+                                epg = uiState.activeChannelEpg,
+                                epgByChannelId = uiState.epgByChannelId,
+                                onRequestEpg = { ch -> viewModel.requestEpgForChannel(ch) },
                                 onBackClick = { viewModel.clearSelectedChannel() },
                                 orientationBeforeStream = uiState.orientationBeforeStream,
                                 isInPipMode = isInPipMode,
@@ -195,7 +231,7 @@ fun IptvApp(
                             onAddXtream = { name, host, username, password ->
                                 viewModel.addXtreamFromDialog(name, host, username, password)
                             },
-                            onAddM3U = { name, url -> viewModel.addM3UPlaylist(name, url) },
+                            onAddM3U = { name, url, epgUrl -> viewModel.addM3UPlaylist(name, url, epgUrl) },
                             onValidateXtream = { host, username, password ->
                                 viewModel.validateXtream(host, username, password)
                             },
@@ -211,6 +247,7 @@ fun IptvApp(
                             uiState = uiState,
                             onChannelClick = { channel -> viewModel.selectChannel(channel) },
                             onToggleFavorite = { channel -> viewModel.toggleFavorite(channel) },
+                            onRequestEpg = { channel -> viewModel.requestEpgForChannel(channel) },
                             onSelectSeriesEpisode = { ep -> viewModel.playSeriesEpisode(ep) },
                             onDismissSeriesDialog = { viewModel.dismissSeriesDialog() },
                             onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) },
@@ -228,19 +265,19 @@ fun IptvApp(
                     AlertDialog(
                         onDismissRequest = { showExitDialog = false },
                         confirmButton = {
-                            Button(
+                            AppPrimaryButton(
+                                text = stringResource(id = R.string.exit),
                                 onClick = {
                                     showExitDialog = false
                                     activity?.finishAndRemoveTask()
                                 },
-                            ) {
-                                Text(stringResource(id = R.string.exit))
-                            }
+                            )
                         },
                         dismissButton = {
-                            TextButton(onClick = { showExitDialog = false }) {
-                                Text(stringResource(id = R.string.cancel))
-                            }
+                            AppSecondaryButton(
+                                text = stringResource(id = R.string.cancel),
+                                onClick = { showExitDialog = false },
+                            )
                         },
                         title = { Text(stringResource(id = R.string.exit_app_title)) },
                         text = { Text(stringResource(id = R.string.exit_app_message)) },
