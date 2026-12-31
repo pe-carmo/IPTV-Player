@@ -51,8 +51,9 @@
 	@retrofit2.http.* <methods>;
 }
 
-# Keep our networking/repository/parser code paths intact
+# Keep our networking/repository/parser/data code paths intact
 -keep class com.pcarmo.iptvplayer.api.** { *; }
+-keep class com.pcarmo.iptvplayer.data.** { *; }
 -keep class com.pcarmo.iptvplayer.repository.** { *; }
 -keep class com.pcarmo.iptvplayer.parser.** { *; }
 
