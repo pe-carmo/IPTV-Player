@@ -8,4 +8,7 @@ data class Channel(
     val group: String = "",
     val language: String = "",
     val country: String = "",
+    val dbId: Long = 0L,
+    val isFavorite: Boolean = false,
+    val lastWatchedAt: Long? = null,
 )

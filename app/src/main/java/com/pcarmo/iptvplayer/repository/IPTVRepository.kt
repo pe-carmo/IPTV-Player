@@ -1,216 +1,181 @@
 package com.pcarmo.iptvplayer.repository
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
+import androidx.room.withTransaction
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import com.pcarmo.iptvplayer.api.XtreamApiService
+import com.pcarmo.iptvplayer.data.local.ChannelEntity
+import com.pcarmo.iptvplayer.data.local.ChannelUserState
+import com.pcarmo.iptvplayer.data.local.IPTVDatabase
+import com.pcarmo.iptvplayer.data.local.PlaylistEntity
+import com.pcarmo.iptvplayer.data.remote.M3UDataSource
+import com.pcarmo.iptvplayer.data.remote.XtreamDataSource
 import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.model.PlaylistConfig
-import com.pcarmo.iptvplayer.model.XtreamChannel
 import com.pcarmo.iptvplayer.model.XtreamConfig
 import com.pcarmo.iptvplayer.parser.M3UParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
-import okhttp3.Request
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class IPTVRepository(
-    private val context: Context,
+    private val context: Context?,
+    private val database: IPTVDatabase,
+    private val m3uDataSource: M3UDataSource,
+    private val xtreamDataSource: XtreamDataSource,
+    private val cacheValidityMs: Long = DEFAULT_CACHE_VALIDITY_MS,
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
-    private data class CacheEntry(
-        val channels: List<Channel>,
-        val timestamp: Long,
+    constructor(context: Context) : this(
+        context = context.applicationContext,
+        database = IPTVDatabase.getInstance(context),
+        m3uDataSource = M3UDataSource(createDefaultHttpClient(context.applicationContext)),
+        xtreamDataSource = XtreamDataSource(createDefaultHttpClient(context.applicationContext)),
     )
 
-    private val playlistPrefs: SharedPreferences =
-        context.getSharedPreferences("saved_playlists", Context.MODE_PRIVATE)
-    private val playlistCache: SharedPreferences =
-        context.getSharedPreferences("playlist_cache", Context.MODE_PRIVATE)
-    private val activePlaylistKey = "active_playlist_id"
+    private val playlistDao = database.playlistDao()
+    private val channelDao = database.channelDao()
 
-    private val parser = M3UParser()
-    private val gson = Gson()
+    fun observeSavedPlaylists(): Flow<List<PlaylistEntity>> = playlistDao.observeAll()
 
-    private val memoryCache = ConcurrentHashMap<String, CacheEntry>()
-    private val memoryCacheValidityMs = 5 * 60 * 1000L
-    private val diskCacheValidityMs = 15 * 24 * 60 * 60 * 1000L
+    fun observeActivePlaylist(): Flow<PlaylistEntity?> = playlistDao.observeActive()
 
-    private val client: OkHttpClient by lazy {
-        OkHttpClient
-            .Builder()
-            .connectionPool(ConnectionPool(3, 30, TimeUnit.SECONDS))
-            .cache(Cache(File(context.cacheDir, "http"), 20L * 1024 * 1024))
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(40, TimeUnit.SECONDS)
-            .protocols(listOf(Protocol.HTTP_1_1))
-            .build()
-    }
-
-    fun savePlaylistConfig(playlist: PlaylistConfig) {
-        val playlists = getAllSavedPlaylists().toMutableList()
-        val existingIndex = playlists.indexOfFirst { it.id == playlist.id }
-        if (existingIndex >= 0) {
-            playlists[existingIndex] = playlist
-        } else {
-            playlists.add(playlist)
+    fun observeChannels(playlistId: String): Flow<List<Channel>> =
+        channelDao.observeChannelsByPlaylist(playlistId).map { entities ->
+            entities.map { it.toModel() }
         }
-        playlistPrefs.edit { putString("playlists", gson.toJson(playlists)) }
-    }
 
-    fun getAllSavedPlaylists(): List<PlaylistConfig> {
-        val json = playlistPrefs.getString("playlists", null) ?: return emptyList()
-        return try {
-            val type = object : TypeToken<List<PlaylistConfig>>() {}.type
-            gson.fromJson(json, type) ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
+    fun observeCategories(playlistId: String): Flow<List<String>> = channelDao.observeCategories(playlistId)
+
+    fun observeChannelsByGroup(
+        playlistId: String,
+        groupName: String,
+    ): Flow<List<Channel>> =
+        channelDao.observeChannelsByGroup(playlistId, groupName).map { entities ->
+            entities.map { it.toModel() }
         }
-    }
 
-    fun setActivePlaylist(id: String) {
-        playlistPrefs.edit { putString(activePlaylistKey, id) }
-    }
-
-    fun getActivePlaylistId(): String? = playlistPrefs.getString(activePlaylistKey, null)
-
-    fun removePlaylist(id: String) {
-        val playlists = getAllSavedPlaylists().filterNot { it.id == id }
-        playlistPrefs.edit { putString("playlists", gson.toJson(playlists)) }
-
-        if (getActivePlaylistId() == id) {
-            playlistPrefs.edit { remove(activePlaylistKey) }
+    fun observeFavorites(playlistId: String): Flow<List<Channel>> =
+        channelDao.observeFavorites(playlistId).map { entities ->
+            entities.map { it.toModel() }
         }
+
+    fun observeRecentlyWatched(
+        playlistId: String,
+        limit: Int = 50,
+    ): Flow<List<Channel>> =
+        channelDao.observeRecentlyWatched(playlistId, limit).map { entities ->
+            entities.map { it.toModel() }
+        }
+
+    suspend fun getAllSavedPlaylists(): List<PlaylistEntity> = playlistDao.getAll()
+
+    suspend fun getActivePlaylist(): PlaylistEntity? = playlistDao.getActive()
+
+    suspend fun getPlaylistById(id: String): PlaylistEntity? = playlistDao.getById(id)
+
+    suspend fun savePlaylist(playlist: PlaylistEntity) {
+        playlistDao.upsert(playlist)
     }
 
-    suspend fun loadChannelsFromM3U(
-        url: String,
-        forceRefresh: Boolean = false,
-    ): List<Channel> =
+    suspend fun setActivePlaylist(id: String) {
+        playlistDao.setActive(id)
+    }
+
+    suspend fun removePlaylist(id: String) {
+        playlistDao.deleteById(id)
+    }
+
+    suspend fun setFavorite(
+        channelId: Long,
+        isFavorite: Boolean,
+    ) {
+        channelDao.setFavorite(channelId, isFavorite)
+    }
+
+    suspend fun recordChannelWatched(
+        channelId: Long,
+        timestamp: Long = clock(),
+    ) {
+        channelDao.updateLastWatched(channelId, timestamp)
+    }
+
+    suspend fun migrateLegacyPlaylistsIfNeeded() =
         withContext(Dispatchers.IO) {
-            val cacheKey = "m3u_${url.trim()}"
-            if (!forceRefresh) {
-                getCachedChannels(cacheKey)?.let { return@withContext it }
+            val appContext = context ?: return@withContext
+            val playlistPrefs = appContext.getSharedPreferences(LEGACY_PLAYLIST_PREFS, Context.MODE_PRIVATE)
+            val cachePrefs = appContext.getSharedPreferences(LEGACY_CACHE_PREFS, Context.MODE_PRIVATE)
+
+            if (playlistPrefs.all.isEmpty() && cachePrefs.all.isEmpty()) {
+                return@withContext
             }
 
-            try {
-                val request = Request.Builder().url(url.trim()).build()
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IOException("Failed to fetch playlist: HTTP ${response.code}")
-                    }
-                    val playlistContent = response.body?.string().orEmpty()
-                    val channels = parser.parse(playlistContent)
-                    saveChannelsToCache(cacheKey, channels)
-                    channels
-                }
-            } catch (e: Exception) {
-                Log.e("IPTV", "Error loading M3U playlist from $url", e)
-                if (!forceRefresh) {
-                    val fallback = loadPlaylistFromDiskCache(cacheKey)
-                    if (fallback.isNotEmpty()) {
-                        return@withContext fallback
-                    }
-                }
-                throw e
-            }
-        }
+            if (playlistDao.getAll().isEmpty()) {
+                val json = playlistPrefs.getString("playlists", null)
+                val activeId = playlistPrefs.getString("active_playlist_id", null)
+                if (!json.isNullOrBlank()) {
+                    val gson = Gson()
+                    val legacyPlaylists: List<PlaylistConfig> =
+                        runCatching {
+                            val type = object : TypeToken<List<PlaylistConfig>>() {}.type
+                            gson.fromJson<List<PlaylistConfig>>(json, type)
+                        }.getOrNull().orEmpty()
 
-    suspend fun loadChannelsFromUrl(
-        url: String,
-        forceRefresh: Boolean = false,
-    ): List<Channel> = loadChannelsFromM3U(url, forceRefresh)
-
-    suspend fun loadChannelsFromXtream(
-        config: XtreamConfig,
-        forceRefresh: Boolean = false,
-    ): List<Channel> =
-        withContext(Dispatchers.IO) {
-            val cacheKey = "xtream_${config.host.trim()}_${config.username.trim()}"
-            if (!forceRefresh) {
-                getCachedChannels(cacheKey)?.let { return@withContext it }
-            }
-
-            try {
-                val base = normalizeBaseUrl(config.host)
-                val retrofit =
-                    Retrofit
-                        .Builder()
-                        .baseUrl(base)
-                        .client(client)
-                        .addConverterFactory(GsonConverterFactory.create())
-                        .build()
-
-                val service = retrofit.create(XtreamApiService::class.java)
-
-                val preferredExtension =
-                    runCatching {
-                        val accountResp = service.getAccountInfo(config.username, config.password)
-                        val formats =
-                            accountResp
-                                .body()
-                                ?.userInfo
-                                ?.allowed_output_formats
-                                ?.map { it.lowercase() }
-                                .orEmpty()
-                        if ("ts" in formats) "ts" else "m3u8"
-                    }.getOrDefault("ts")
-
-                val categoriesResponse =
-                    service.getLiveCategories(config.username, config.password)
-                val categoryMap =
-                    if (categoriesResponse.isSuccessful && categoriesResponse.body() != null) {
-                        categoriesResponse.body()!!.associate {
-                            it.category_id to it.category_name
+                    database.withTransaction {
+                        legacyPlaylists.forEach { legacy ->
+                            val entity = legacy.toEntity(gson, isActive = legacy.id == activeId)
+                            if (entity != null) {
+                                playlistDao.upsert(entity)
+                            }
                         }
-                    } else {
-                        emptyMap()
                     }
-
-                val response = service.getLiveStreams(config.username, config.password)
-                if (!response.isSuccessful || response.body() == null) {
-                    val err = response.errorBody()?.string()
-                    throw IOException("Failed to fetch Xtream channels: HTTP ${response.code()} ${err.orEmpty()}".trim())
                 }
+            }
 
-                val xtreamChannels: List<XtreamChannel> = response.body()!!
-                val host = base.trimEnd('/')
-                val channels =
-                    xtreamChannels.map { ch ->
-                        val categoryName = categoryMap[ch.category_id] ?: "Uncategorized"
-                        Channel(
-                            id = ch.stream_id.toString(),
-                            name = ch.name,
-                            url = "$host/live/${config.username}/${config.password}/${ch.stream_id}.$preferredExtension",
-                            logo = ch.stream_icon,
-                            group = categoryName,
-                        )
-                    }
+            playlistPrefs.edit { clear() }
+            cachePrefs.edit { clear() }
+        }
 
-                saveChannelsToCache(cacheKey, channels)
-                channels
+    suspend fun syncPlaylist(
+        playlistId: String,
+        forceRefresh: Boolean = false,
+    ): List<Channel> =
+        withContext(Dispatchers.IO) {
+            val playlist =
+                playlistDao.getById(playlistId)
+                    ?: throw IOException("Playlist not found: $playlistId")
+
+            val now = clock()
+            val cacheFresh =
+                !forceRefresh &&
+                    playlist.lastSyncedAt > 0L &&
+                    (now - playlist.lastSyncedAt) < cacheValidityMs
+
+            if (cacheFresh && channelDao.getChannelCount(playlistId) > 0) {
+                return@withContext channelDao.getChannelsByPlaylist(playlistId).map { it.toModel() }
+            }
+
+            try {
+                when (playlist.type.uppercase()) {
+                    PlaylistEntity.TYPE_M3U -> syncM3UPlaylist(playlist, now)
+                    PlaylistEntity.TYPE_XTREAM -> syncXtreamPlaylist(playlist, now)
+                    else -> throw IOException("Unsupported playlist type: ${playlist.type}")
+                }
+                channelDao.getChannelsByPlaylist(playlistId).map { it.toModel() }
             } catch (e: Exception) {
-                Log.e(
-                    "IPTV",
-                    "Error loading channels from Xtream: host=${config.host} user=${config.username}",
-                    e,
-                )
+                Log.e(TAG, "Error syncing playlist $playlistId (${playlist.type})", e)
                 if (!forceRefresh) {
-                    val fallback = loadPlaylistFromDiskCache(cacheKey)
+                    val fallback = channelDao.getChannelsByPlaylist(playlistId).map { it.toModel() }
                     if (fallback.isNotEmpty()) {
                         return@withContext fallback
                     }
@@ -218,6 +183,8 @@ class IPTVRepository(
                 throw e
             }
         }
+
+    suspend fun validateM3U(url: String): Boolean = m3uDataSource.validate(url)
 
     suspend fun testXtreamConnection(
         host: String,
@@ -225,82 +192,157 @@ class IPTVRepository(
         password: String,
     ): Result<Boolean> =
         try {
-            val config = XtreamConfig(0, "Test", host, username, password)
-            val channels = loadChannelsFromXtream(config, forceRefresh = true)
-            Result.success(channels.isNotEmpty())
+            Result.success(xtreamDataSource.testConnection(host, username, password))
         } catch (e: Exception) {
             Result.failure(e)
         }
 
-    private fun getCachedChannels(cacheKey: String): List<Channel>? {
-        val now = System.currentTimeMillis()
-        val memEntry = memoryCache[cacheKey]
-        if (memEntry != null && (now - memEntry.timestamp) < memoryCacheValidityMs) {
-            return memEntry.channels
-        }
-
-        val diskChannels = loadPlaylistFromDiskCache(cacheKey)
-        if (diskChannels.isNotEmpty()) {
-            memoryCache[cacheKey] = CacheEntry(diskChannels, now)
-            return diskChannels
-        }
-        return null
-    }
-
-    private fun saveChannelsToCache(
-        cacheKey: String,
-        channels: List<Channel>,
+    private suspend fun syncM3UPlaylist(
+        playlist: PlaylistEntity,
+        syncTimestamp: Long,
     ) {
-        val now = System.currentTimeMillis()
-        memoryCache[cacheKey] = CacheEntry(channels, now)
-        savePlaylistToDiskCache(cacheKey, channels, now)
-    }
+        val preservedState = buildUserStateIndex(channelDao.getUserStateByPlaylist(playlist.id))
 
-    private fun normalizeBaseUrl(host: String): String {
-        var h = host.trim()
-        if (!h.startsWith("http://") && !h.startsWith("https://")) {
-            h = "http://$h"
-        }
-        return if (h.endsWith('/')) h else "$h/"
-    }
-
-    private fun loadPlaylistFromDiskCache(key: String): List<Channel> {
-        val cacheKey = "${key}_data"
-        val timestampKey = "${key}_timestamp"
-
-        val timestamp = playlistCache.getLong(timestampKey, 0L)
-        if (timestamp == 0L) {
-            return emptyList()
-        }
-
-        val cacheAgeMs = System.currentTimeMillis() - timestamp
-        if (cacheAgeMs > diskCacheValidityMs) {
-            playlistCache.edit {
-                remove(cacheKey)
-                remove(timestampKey)
+        m3uDataSource.fetchAndStream(
+            url = playlist.urlOrHost,
+            batchSize = M3UParser.DEFAULT_BATCH_SIZE,
+        ) { parseStream ->
+            database.withTransaction {
+                channelDao.deleteByPlaylist(playlist.id)
+                parseStream { batch ->
+                    val entities =
+                        batch.map { channel ->
+                            val state = preservedState.find(channel)
+                            ChannelEntity.fromModel(
+                                playlistId = playlist.id,
+                                channel = channel,
+                                isFavorite = state?.isFavorite ?: false,
+                                lastWatchedAt = state?.lastWatchedAt,
+                            )
+                        }
+                    channelDao.insertAll(entities)
+                }
+                playlistDao.updateSyncMetadata(
+                    id = playlist.id,
+                    lastSyncedAt = syncTimestamp,
+                )
             }
-            return emptyList()
-        }
-
-        val cachedData = playlistCache.getString(cacheKey, null) ?: return emptyList()
-        return try {
-            val type = object : TypeToken<List<Channel>>() {}.type
-            gson.fromJson(cachedData, type) ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
         }
     }
 
-    private fun savePlaylistToDiskCache(
-        key: String,
-        channels: List<Channel>,
-        timestamp: Long,
+    private suspend fun syncXtreamPlaylist(
+        playlist: PlaylistEntity,
+        syncTimestamp: Long,
     ) {
-        val cacheKey = "${key}_data"
-        val timestampKey = "${key}_timestamp"
-        playlistCache.edit {
-            putString(cacheKey, gson.toJson(channels))
-            putLong(timestampKey, timestamp)
+        val username = playlist.username.orEmpty()
+        val password = playlist.password.orEmpty()
+        val result = xtreamDataSource.fetchChannels(playlist.urlOrHost, username, password)
+        val preservedState = buildUserStateIndex(channelDao.getUserStateByPlaylist(playlist.id))
+
+        database.withTransaction {
+            channelDao.deleteByPlaylist(playlist.id)
+            result.channels.chunked(M3UParser.DEFAULT_BATCH_SIZE).forEach { batch ->
+                val entities =
+                    batch.map { channel ->
+                        val state = preservedState.find(channel)
+                        ChannelEntity.fromModel(
+                            playlistId = playlist.id,
+                            channel = channel,
+                            isFavorite = state?.isFavorite ?: false,
+                            lastWatchedAt = state?.lastWatchedAt,
+                        )
+                    }
+                channelDao.insertAll(entities)
+            }
+            playlistDao.updateSyncMetadata(
+                id = playlist.id,
+                lastSyncedAt = syncTimestamp,
+                preferredExtension = result.preferredExtension,
+            )
         }
+    }
+
+    private class UserStateIndex(
+        private val byStreamId: Map<String, ChannelUserState>,
+        private val byUrl: Map<String, ChannelUserState>,
+    ) {
+        fun find(channel: Channel): ChannelUserState? {
+            if (channel.id.isNotBlank()) {
+                byStreamId[channel.id]?.let { return it }
+            }
+            return byUrl[channel.url]
+        }
+    }
+
+    private fun buildUserStateIndex(states: List<ChannelUserState>): UserStateIndex {
+        val byStreamId = HashMap<String, ChannelUserState>(states.size)
+        val byUrl = HashMap<String, ChannelUserState>(states.size)
+        for (state in states) {
+            if (state.streamId.isNotBlank()) {
+                byStreamId[state.streamId] = state
+            }
+            if (state.url.isNotBlank()) {
+                byUrl[state.url] = state
+            }
+        }
+        return UserStateIndex(byStreamId = byStreamId, byUrl = byUrl)
+    }
+
+    private fun PlaylistConfig.toEntity(
+        gson: Gson,
+        isActive: Boolean,
+    ): PlaylistEntity? =
+        when (type.uppercase()) {
+            PlaylistEntity.TYPE_M3U ->
+                PlaylistEntity(
+                    id = id,
+                    displayName = displayName,
+                    type = PlaylistEntity.TYPE_M3U,
+                    urlOrHost = data.trim(),
+                    isActive = isActive,
+                )
+            PlaylistEntity.TYPE_XTREAM -> {
+                val xtream = runCatching { gson.fromJson(data, XtreamConfig::class.java) }.getOrNull()
+                if (xtream != null) {
+                    PlaylistEntity(
+                        id = id,
+                        displayName = displayName,
+                        type = PlaylistEntity.TYPE_XTREAM,
+                        urlOrHost = xtream.host.trim(),
+                        username = xtream.username.trim(),
+                        password = xtream.password.trim(),
+                        isActive = isActive,
+                    )
+                } else {
+                    null
+                }
+            }
+            else -> null
+        }
+
+    companion object {
+        private const val TAG = "IPTV"
+        private const val LEGACY_PLAYLIST_PREFS = "saved_playlists"
+        private const val LEGACY_CACHE_PREFS = "playlist_cache"
+        const val DEFAULT_CACHE_VALIDITY_MS = 15L * 24 * 60 * 60 * 1000L
+
+        @Volatile
+        private var sharedHttpClient: OkHttpClient? = null
+
+        private fun createDefaultHttpClient(context: Context): OkHttpClient =
+            sharedHttpClient ?: synchronized(this) {
+                sharedHttpClient ?: OkHttpClient
+                    .Builder()
+                    .connectionPool(ConnectionPool(3, 30, TimeUnit.SECONDS))
+                    .cache(Cache(File(context.cacheDir, "http"), 20L * 1024 * 1024))
+                    .followRedirects(true)
+                    .followSslRedirects(true)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .connectTimeout(30, TimeUnit.SECONDS)
+                    .callTimeout(40, TimeUnit.SECONDS)
+                    .protocols(listOf(Protocol.HTTP_1_1))
+                    .build()
+                    .also { sharedHttpClient = it }
+            }
     }
 }

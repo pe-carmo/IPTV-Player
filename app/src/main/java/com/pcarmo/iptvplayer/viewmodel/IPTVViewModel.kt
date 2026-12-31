@@ -4,13 +4,13 @@ import android.app.Application
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.gson.Gson
 import com.pcarmo.iptvplayer.R
+import com.pcarmo.iptvplayer.data.local.PlaylistEntity
 import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.model.PlaylistConfig
-import com.pcarmo.iptvplayer.model.XtreamConfig
 import com.pcarmo.iptvplayer.repository.IPTVRepository
 import com.pcarmo.iptvplayer.util.FuzzySearch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,28 +49,37 @@ class IPTVViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
     private val repository = IPTVRepository(application)
-    private val gson = Gson()
     private var filterJob: Job? = null
+    private var syncJob: Job? = null
 
     private val _uiState = MutableStateFlow(IPTVUiState())
     val uiState: StateFlow<IPTVUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch {
-            try {
-                loadSavedPlaylists()
+            repository.observeSavedPlaylists().collect { playlists ->
+                _uiState.value =
+                    _uiState.value.copy(
+                        savedPlaylists = playlists.map { it.toPlaylistConfig() },
+                    )
+            }
+        }
 
-                val activeId = repository.getActivePlaylistId()
-                val playlists = repository.getAllSavedPlaylists()
-                if (_uiState.value.channels.isEmpty() && activeId != null) {
-                    val active = playlists.find { it.id == activeId }
-                    when (active?.type) {
-                        "M3U" -> loadChannelsFromUrl(active.data)
-                        "Xtream" ->
-                            runCatching { gson.fromJson(active.data, XtreamConfig::class.java) }
-                                .getOrNull()
-                                ?.let { cfg -> loadChannelsFromXtream(cfg) }
-                    }
+        viewModelScope.launch {
+            repository.observeActivePlaylist().collect { active ->
+                _uiState.value =
+                    _uiState.value.copy(
+                        activePlaylistId = active?.id,
+                    )
+            }
+        }
+
+        viewModelScope.launch {
+            try {
+                repository.migrateLegacyPlaylistsIfNeeded()
+                val active = repository.getActivePlaylist()
+                if (_uiState.value.channels.isEmpty() && active != null) {
+                    syncPlaylist(active.id, forceRefresh = false)
                 }
             } catch (e: Exception) {
                 _uiState.value =
@@ -81,28 +90,12 @@ class IPTVViewModel(
         }
     }
 
-    private fun loadSavedPlaylists() {
-        val playlists = repository.getAllSavedPlaylists()
-        val activeId = repository.getActivePlaylistId()
-        _uiState.value =
-            _uiState.value.copy(
-                savedPlaylists = playlists,
-                activePlaylistId = activeId,
-            )
-    }
-
     fun navigateToSavedPlaylists() {
-        loadSavedPlaylists()
         _uiState.value =
             _uiState.value.copy(
                 currentScreen = Screen.SavedPlaylists,
                 error = null,
             )
-    }
-
-    fun addPlaylist(playlist: PlaylistConfig) {
-        repository.savePlaylistConfig(playlist)
-        loadSavedPlaylists()
     }
 
     fun addM3UPlaylist(
@@ -115,16 +108,15 @@ class IPTVViewModel(
             return
         }
 
-        val id = url.trim()
-        val cfg =
-            PlaylistConfig(
-                id = id,
+        val trimmedUrl = url.trim()
+        val entity =
+            PlaylistEntity(
+                id = trimmedUrl,
                 displayName = name.ifBlank { "M3U" },
-                type = "M3U",
-                data = url.trim(),
+                type = PlaylistEntity.TYPE_M3U,
+                urlOrHost = trimmedUrl,
             )
-        addPlaylist(cfg)
-        setActivePlaylist(id)
+        saveAndActivatePlaylist(entity, forceRefresh = true)
     }
 
     fun addSamplePlaylist() {
@@ -155,36 +147,47 @@ class IPTVViewModel(
         username: String,
         password: String,
     ) {
-        val config =
-            XtreamConfig(
-                id = System.currentTimeMillis(),
-                name = name.ifBlank { "Xtream Playlist" },
-                host = host.trim(),
-                username = username.trim(),
-                password = password.trim(),
-            )
+        val trimmedHost = host.trim()
+        val trimmedUser = username.trim()
+        val trimmedPass = password.trim()
+        val id = "xtream:$trimmedHost:$trimmedUser"
 
-        val id = "xtream:${host.trim()}:${username.trim()}"
-        val playlistConfig =
-            PlaylistConfig(
+        val entity =
+            PlaylistEntity(
                 id = id,
-                displayName = name.ifBlank { config.name },
-                type = "Xtream",
-                data = gson.toJson(config),
+                displayName = name.ifBlank { "Xtream Playlist" },
+                type = PlaylistEntity.TYPE_XTREAM,
+                urlOrHost = trimmedHost,
+                username = trimmedUser,
+                password = trimmedPass,
             )
+        saveAndActivatePlaylist(entity, forceRefresh = true)
+    }
 
-        addPlaylist(playlistConfig)
-        setActivePlaylist(id)
+    private fun saveAndActivatePlaylist(
+        playlist: PlaylistEntity,
+        forceRefresh: Boolean,
+    ) {
+        viewModelScope.launch {
+            repository.savePlaylist(playlist)
+            activateAndSync(playlist.id, forceRefresh = forceRefresh)
+        }
     }
 
     fun setActivePlaylist(id: String) {
-        repository.setActivePlaylist(id)
-        val playlists = repository.getAllSavedPlaylists()
-        val selected = playlists.find { it.id == id }
-        loadSavedPlaylists()
+        viewModelScope.launch {
+            activateAndSync(id, forceRefresh = false)
+        }
+    }
 
+    private suspend fun activateAndSync(
+        id: String,
+        forceRefresh: Boolean,
+    ) {
+        repository.setActivePlaylist(id)
         _uiState.value =
             _uiState.value.copy(
+                activePlaylistId = id,
                 loadingPlaylistId = id,
                 channels = emptyList(),
                 filteredChannels = emptyList(),
@@ -193,115 +196,71 @@ class IPTVViewModel(
                 searchQuery = "",
                 error = null,
             )
-        selected?.let { pl ->
-            when (pl.type) {
-                "M3U" -> loadChannelsFromUrl(pl.data, forceRefresh = true)
-                "Xtream" ->
-                    runCatching { gson.fromJson(pl.data, XtreamConfig::class.java) }
-                        .getOrNull()
-                        ?.let { cfg -> loadChannelsFromXtream(cfg, forceRefresh = true) }
-                else -> {
-                    _uiState.value =
-                        _uiState.value.copy(
-                            loadingPlaylistId = null,
-                            error = "Unsupported playlist type: ${pl.type}",
-                        )
-                }
-            }
-        }
+        syncPlaylist(id, forceRefresh = forceRefresh)
     }
 
     fun removePlaylist(id: String) {
-        repository.removePlaylist(id)
-        if (_uiState.value.activePlaylistId == id) {
-            _uiState.value =
-                _uiState.value.copy(
-                    activePlaylistId = null,
-                    channels = emptyList(),
-                    filteredChannels = emptyList(),
-                    selectedCategory = null,
-                    selectedGroup = "All",
-                    searchQuery = "",
-                    error = null,
-                )
-        }
-        loadSavedPlaylists()
-    }
-
-    fun loadChannelsFromUrl(
-        url: String,
-        forceRefresh: Boolean = false,
-    ) {
         viewModelScope.launch {
-            val loadingText = getApplication<Application>().getString(R.string.loading)
-            _uiState.value =
-                _uiState.value.copy(
-                    isLoading = true,
-                    error = null,
-                    loadingStatus = loadingText,
-                    loadingProgress = 0.25f,
-                )
-            try {
-                val channels = repository.loadChannelsFromUrl(url, forceRefresh)
+            repository.removePlaylist(id)
+            if (_uiState.value.activePlaylistId == id) {
+                syncJob?.cancel()
                 _uiState.value =
                     _uiState.value.copy(
-                        channels = channels,
-                        filteredChannels = channels,
-                        isLoading = false,
-                        loadingStatus = "",
-                        loadingProgress = 1.0f,
-                        currentScreen = Screen.ChannelList,
-                        loadingPlaylistId = null,
-                    )
-            } catch (e: Exception) {
-                _uiState.value =
-                    _uiState.value.copy(
-                        isLoading = false,
-                        loadingStatus = "",
-                        loadingProgress = 0f,
-                        error = "Failed to load channels: ${e.message}",
-                        loadingPlaylistId = null,
+                        activePlaylistId = null,
+                        channels = emptyList(),
+                        filteredChannels = emptyList(),
+                        selectedCategory = null,
+                        selectedGroup = "All",
+                        searchQuery = "",
+                        error = null,
                     )
             }
         }
     }
 
-    fun loadChannelsFromXtream(
-        config: XtreamConfig,
-        forceRefresh: Boolean = false,
+    private fun syncPlaylist(
+        playlistId: String,
+        forceRefresh: Boolean,
     ) {
-        viewModelScope.launch {
-            val loadingText = getApplication<Application>().getString(R.string.loading)
-            _uiState.value =
-                _uiState.value.copy(
-                    isLoading = true,
-                    error = null,
-                    loadingStatus = loadingText,
-                    loadingProgress = if (forceRefresh) 0.1f else 0.5f,
-                )
-            try {
-                val channels = repository.loadChannelsFromXtream(config, forceRefresh)
+        syncJob?.cancel()
+        syncJob =
+            viewModelScope.launch {
+                val loadingText = getApplication<Application>().getString(R.string.loading)
                 _uiState.value =
                     _uiState.value.copy(
-                        channels = channels,
-                        filteredChannels = channels,
-                        isLoading = false,
-                        loadingStatus = "",
-                        loadingProgress = 1.0f,
-                        currentScreen = Screen.ChannelList,
-                        loadingPlaylistId = null,
+                        isLoading = true,
+                        error = null,
+                        loadingStatus = loadingText,
+                        loadingProgress = if (forceRefresh) 0.25f else 0.5f,
                     )
-            } catch (e: Exception) {
-                _uiState.value =
-                    _uiState.value.copy(
-                        isLoading = false,
-                        loadingStatus = "",
-                        loadingProgress = 0f,
-                        error = "Failed to load channels from Xtream: ${e.message}",
-                        loadingPlaylistId = null,
-                    )
+                try {
+                    val channels = repository.syncPlaylist(playlistId, forceRefresh = forceRefresh)
+                    _uiState.value =
+                        _uiState.value.copy(
+                            channels = channels,
+                            filteredChannels = channels,
+                            isLoading = false,
+                            loadingStatus = "",
+                            loadingProgress = 1.0f,
+                            currentScreen = Screen.ChannelList,
+                            loadingPlaylistId = null,
+                        )
+                    if (_uiState.value.selectedCategory != null || _uiState.value.searchQuery.isNotBlank()) {
+                        filterChannels()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.value =
+                        _uiState.value.copy(
+                            isLoading = false,
+                            loadingStatus = "",
+                            loadingProgress = 0f,
+                            error = "Failed to load channels: ${e.message}",
+                            loadingPlaylistId = null,
+                        )
+                }
             }
-        }
     }
 
     fun selectChannel(channel: Channel) {
@@ -312,6 +271,11 @@ class IPTVViewModel(
                 selectedChannel = channel,
                 currentScreen = Screen.VideoPlayer,
             )
+        if (channel.dbId > 0L) {
+            viewModelScope.launch {
+                repository.recordChannelWatched(channel.dbId)
+            }
+        }
     }
 
     fun saveChannelListScroll(
@@ -408,24 +372,10 @@ class IPTVViewModel(
     suspend fun validateM3U(url: String): Boolean =
         parseXtreamFromM3U(url)?.let { (host, user, pass) ->
             validateXtream(host, user, pass)
-        } ?: try {
-            val channels = repository.loadChannelsFromUrl(url, forceRefresh = true)
-            channels.isNotEmpty()
-        } catch (_: Exception) {
-            false
-        }
+        } ?: repository.validateM3U(url)
 
     fun refreshCurrentPlaylist() {
-        val activePlaylistId = _uiState.value.activePlaylistId
-        val activePl = _uiState.value.savedPlaylists.find { it.id == activePlaylistId }
-        if (activePl != null) {
-            when (activePl.type) {
-                "M3U" -> loadChannelsFromUrl(activePl.data, forceRefresh = true)
-                "Xtream" ->
-                    runCatching { gson.fromJson(activePl.data, XtreamConfig::class.java) }
-                        .getOrNull()
-                        ?.let { cfg -> loadChannelsFromXtream(cfg, forceRefresh = true) }
-            }
-        }
+        val activePlaylistId = _uiState.value.activePlaylistId ?: return
+        syncPlaylist(activePlaylistId, forceRefresh = true)
     }
 }
