@@ -34,6 +34,46 @@ sealed class PlaybackError {
     ) : PlaybackError()
 }
 
+internal class StreamFallbackState {
+    var triedAlternateFormat: Boolean = false
+        private set
+    var hlsResetRetryCount: Int = 0
+        private set
+
+    fun nextAlternateUrl(currentUrl: String?): String? {
+        if (triedAlternateFormat || currentUrl == null) return null
+        val alternate = buildAlternateXtreamUrl(currentUrl) ?: return null
+        triedAlternateFormat = true
+        return alternate
+    }
+
+    fun consumeHlsSequenceReset(): Boolean {
+        if (hlsResetRetryCount >= 1) return false
+        hlsResetRetryCount++
+        return true
+    }
+
+    fun onPlaybackReady() {
+        hlsResetRetryCount = 0
+    }
+
+    fun reset() {
+        triedAlternateFormat = false
+        hlsResetRetryCount = 0
+    }
+
+    companion object {
+        fun buildAlternateXtreamUrl(url: String): String? {
+            if (!url.contains("/live/", ignoreCase = true)) return null
+            return when {
+                url.endsWith(".m3u8", ignoreCase = true) -> url.dropLast(5) + ".ts"
+                url.endsWith(".ts", ignoreCase = true) -> url.dropLast(3) + ".m3u8"
+                else -> null
+            }
+        }
+    }
+}
+
 @UnstableApi
 class VideoPlayerViewModel(
     application: Application,
@@ -45,15 +85,14 @@ class VideoPlayerViewModel(
     private val okHttpClient: OkHttpClient
 
     private var requestedUrl: String? = null
-    private var triedAlternateFormat = false
-    private var hlsResetRetryCount = 0
+    private val fallbackState = StreamFallbackState()
 
     private val playerListener =
         object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     _playbackError.value = null
-                    hlsResetRetryCount = 0
+                    fallbackState.onPlaybackReady()
                 }
             }
 
@@ -78,19 +117,15 @@ class VideoPlayerViewModel(
                         ?.localConfiguration
                         ?.uri
                         ?.toString()
-                if (!triedAlternateFormat && currentUrl != null) {
-                    val alternateUrl = buildAlternateXtreamUrl(currentUrl)
-                    if (alternateUrl != null) {
-                        Log.w(TAG, "Playback failed (${error.errorCodeName}), falling back to alternate stream format")
-                        triedAlternateFormat = true
-                        playUrlInternal(alternateUrl)
-                        return
-                    }
+                val alternateUrl = fallbackState.nextAlternateUrl(currentUrl)
+                if (alternateUrl != null) {
+                    Log.w(TAG, "Playback failed (${error.errorCodeName}), falling back to alternate stream format")
+                    playUrlInternal(alternateUrl)
+                    return
                 }
 
                 // Recover once from HLS playlist window/sequence IndexOutOfBoundsException
-                if (error.cause is IndexOutOfBoundsException && hlsResetRetryCount < 1) {
-                    hlsResetRetryCount++
+                if (error.cause is IndexOutOfBoundsException && fallbackState.consumeHlsSequenceReset()) {
                     Log.w(TAG, "HLS sequence error, resetting to live edge")
                     _playbackError.value = null
                     exoPlayer.seekToDefaultPosition()
@@ -148,15 +183,6 @@ class VideoPlayerViewModel(
                 }
     }
 
-    private fun buildAlternateXtreamUrl(url: String): String? {
-        if (!url.contains("/live/", ignoreCase = true)) return null
-        return when {
-            url.endsWith(".m3u8", ignoreCase = true) -> url.dropLast(5) + ".ts"
-            url.endsWith(".ts", ignoreCase = true) -> url.dropLast(3) + ".m3u8"
-            else -> null
-        }
-    }
-
     private fun findHttpStatusCause(throwable: Throwable?): HttpDataSource.InvalidResponseCodeException? {
         var current = throwable
         while (current != null) {
@@ -178,8 +204,7 @@ class VideoPlayerViewModel(
         }
 
         requestedUrl = url
-        triedAlternateFormat = false
-        hlsResetRetryCount = 0
+        fallbackState.reset()
         playUrlInternal(url)
     }
 
@@ -200,8 +225,7 @@ class VideoPlayerViewModel(
 
     fun retry() {
         _playbackError.value = null
-        triedAlternateFormat = false
-        hlsResetRetryCount = 0
+        fallbackState.reset()
         exoPlayer.seekToDefaultPosition()
         exoPlayer.playWhenReady = true
         exoPlayer.prepare()
@@ -225,8 +249,7 @@ class VideoPlayerViewModel(
         exoPlayer.stop()
         if (clear) {
             requestedUrl = null
-            triedAlternateFormat = false
-            hlsResetRetryCount = 0
+            fallbackState.reset()
             exoPlayer.clearMediaItems()
         }
         closeAllConnections()

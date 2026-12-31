@@ -3,6 +3,7 @@ package com.pcarmo.iptvplayer.data.remote
 import com.pcarmo.iptvplayer.api.XtreamApiService
 import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.model.XtreamChannel
+import com.pcarmo.iptvplayer.util.UrlUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -103,12 +104,6 @@ open class XtreamDataSource(
             .create(XtreamApiService::class.java)
 
     companion object {
-        fun normalizeBaseUrl(host: String): String {
-            var h = host.trim()
-            if (!h.startsWith("http://") && !h.startsWith("https://")) {
-                h = "http://$h"
-            }
-            return if (h.endsWith('/')) h else "$h/"
-        }
+        fun normalizeBaseUrl(host: String): String = UrlUtils.normalizeBaseUrl(host)
     }
 }

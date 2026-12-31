@@ -1,7 +1,6 @@
 package com.pcarmo.iptvplayer.viewmodel
 
 import android.app.Application
-import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pcarmo.iptvplayer.R
@@ -10,6 +9,7 @@ import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.model.PlaylistConfig
 import com.pcarmo.iptvplayer.repository.IPTVRepository
 import com.pcarmo.iptvplayer.util.FuzzySearch
+import com.pcarmo.iptvplayer.util.UrlUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -102,7 +102,7 @@ class IPTVViewModel(
         name: String,
         url: String,
     ) {
-        parseXtreamFromM3U(url)?.let { (host, username, password) ->
+        UrlUtils.parseXtreamFromM3U(url)?.let { (host, username, password) ->
             val displayName = name.ifBlank { "$username@$host" }
             addXtreamFromDialog(displayName, host, username, password)
             return
@@ -122,24 +122,6 @@ class IPTVViewModel(
     fun addSamplePlaylist() {
         addM3UPlaylist(name = "Sample", url = "https://iptv-org.github.io/iptv/index.country.m3u")
     }
-
-    private fun parseXtreamFromM3U(url: String): Triple<String, String, String>? =
-        runCatching {
-            val uri = url.trim().toUri()
-            val scheme = uri.scheme ?: return null
-            val authority = uri.authority ?: return null
-            val username =
-                uri.getQueryParameter("username")
-                    ?: uri.getQueryParameter("user")
-                    ?: return null
-            val password =
-                uri.getQueryParameter("password")
-                    ?: uri.getQueryParameter("pass")
-                    ?: return null
-
-            val host = "$scheme://$authority/"
-            Triple(host, username, password)
-        }.getOrNull()
 
     fun addXtreamFromDialog(
         name: String,
@@ -370,7 +352,7 @@ class IPTVViewModel(
         }
 
     suspend fun validateM3U(url: String): Boolean =
-        parseXtreamFromM3U(url)?.let { (host, user, pass) ->
+        UrlUtils.parseXtreamFromM3U(url)?.let { (host, user, pass) ->
             validateXtream(host, user, pass)
         } ?: repository.validateM3U(url)
 
