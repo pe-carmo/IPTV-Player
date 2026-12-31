@@ -16,6 +16,7 @@ data class PlaylistEntity(
     val preferredExtension: String? = null,
     val isActive: Boolean = false,
     val lastSyncedAt: Long = 0L,
+    val epgUrl: String? = null,
 ) {
     fun toPlaylistConfig(): PlaylistConfig =
         PlaylistConfig(

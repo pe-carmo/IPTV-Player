@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [PlaylistEntity::class, ChannelEntity::class, PlaybackProgressEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class IPTVDatabase : RoomDatabase() {
@@ -48,6 +48,13 @@ abstract class IPTVDatabase : RoomDatabase() {
                 }
             }
 
+        val MIGRATION_2_3 =
+            object : Migration(2, 3) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE playlists ADD COLUMN epgUrl TEXT")
+                }
+            }
+
         @Volatile
         private var instance: IPTVDatabase? = null
 
@@ -58,7 +65,7 @@ abstract class IPTVDatabase : RoomDatabase() {
                         context.applicationContext,
                         IPTVDatabase::class.java,
                         DATABASE_NAME,
-                    ).addMigrations(MIGRATION_1_2)
+                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

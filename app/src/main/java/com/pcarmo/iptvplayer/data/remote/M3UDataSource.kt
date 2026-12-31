@@ -1,7 +1,9 @@
 package com.pcarmo.iptvplayer.data.remote
 
 import com.pcarmo.iptvplayer.model.Channel
+import com.pcarmo.iptvplayer.model.ChannelEpg
 import com.pcarmo.iptvplayer.parser.M3UParser
+import com.pcarmo.iptvplayer.parser.XmltvParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -30,6 +32,23 @@ open class M3UDataSource(
             }
         }
     }
+
+    open suspend fun fetchXmltv(
+        epgUrl: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Map<String, ChannelEpg> =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(epgUrl.trim()).build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("Failed to fetch XMLTV EPG: HTTP ${response.code}")
+                }
+                val body = response.body ?: return@withContext emptyMap()
+                body.byteStream().use { input ->
+                    XmltvParser.parse(input, nowMs)
+                }
+            }
+        }
 
     open suspend fun validate(url: String): Boolean =
         withContext(Dispatchers.IO) {

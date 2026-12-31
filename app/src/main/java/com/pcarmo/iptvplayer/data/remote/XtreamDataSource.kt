@@ -2,8 +2,11 @@ package com.pcarmo.iptvplayer.data.remote
 
 import com.pcarmo.iptvplayer.api.XtreamApiService
 import com.pcarmo.iptvplayer.model.Channel
+import com.pcarmo.iptvplayer.model.ChannelEpg
+import com.pcarmo.iptvplayer.model.EpgProgram
 import com.pcarmo.iptvplayer.model.SeriesEpisode
 import com.pcarmo.iptvplayer.model.XtreamChannel
+import com.pcarmo.iptvplayer.parser.XmltvParser
 import com.pcarmo.iptvplayer.util.UrlUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -190,6 +193,36 @@ open class XtreamDataSource(
                         )
                     }
                 }.sortedWith(compareBy<SeriesEpisode> { it.season }.thenBy { it.episodeNum })
+        }
+
+    open suspend fun fetchShortEpg(
+        host: String,
+        username: String,
+        password: String,
+        streamId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ChannelEpg =
+        withContext(Dispatchers.IO) {
+            val base = normalizeBaseUrl(host)
+            val service = createService(base)
+            val response = service.getShortEpg(username, password, streamId = streamId)
+            if (!response.isSuccessful) return@withContext ChannelEpg()
+
+            val listings = response.body()?.epg_listings.orEmpty()
+            val programs =
+                listings.mapNotNull { item ->
+                    val startSec = item.start_timestamp?.toLongOrNull() ?: return@mapNotNull null
+                    val stopSec = item.stop_timestamp?.toLongOrNull() ?: return@mapNotNull null
+                    val title = XmltvParser.decodeBase64OrRaw(item.title)
+                    if (title.isBlank()) return@mapNotNull null
+                    EpgProgram(
+                        title = title,
+                        description = XmltvParser.decodeBase64OrRaw(item.description),
+                        startMs = startSec * 1_000L,
+                        endMs = stopSec * 1_000L,
+                    )
+                }
+            XmltvParser.resolveChannelEpg(programs, nowMs)
         }
 
     open suspend fun testConnection(

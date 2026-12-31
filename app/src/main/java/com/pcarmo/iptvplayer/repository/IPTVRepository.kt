@@ -14,6 +14,7 @@ import com.pcarmo.iptvplayer.data.local.PlaylistEntity
 import com.pcarmo.iptvplayer.data.remote.M3UDataSource
 import com.pcarmo.iptvplayer.data.remote.XtreamDataSource
 import com.pcarmo.iptvplayer.model.Channel
+import com.pcarmo.iptvplayer.model.ChannelEpg
 import com.pcarmo.iptvplayer.model.PlaylistConfig
 import com.pcarmo.iptvplayer.model.SeriesEpisode
 import com.pcarmo.iptvplayer.model.XtreamConfig
@@ -28,6 +29,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class IPTVRepository(
@@ -48,6 +50,9 @@ class IPTVRepository(
     private val playlistDao = database.playlistDao()
     private val channelDao = database.channelDao()
     private val playbackProgressDao = database.playbackProgressDao()
+
+    private val shortEpgCache = ConcurrentHashMap<String, Pair<Long, ChannelEpg>>()
+    private val xmltvCache = ConcurrentHashMap<String, Pair<Long, Map<String, ChannelEpg>>>()
 
     fun observeSavedPlaylists(): Flow<List<PlaylistEntity>> = playlistDao.observeAll()
 
@@ -333,6 +338,68 @@ class IPTVRepository(
 
     suspend fun validateM3U(url: String): Boolean = m3uDataSource.validate(url)
 
+    suspend fun getChannelEpg(
+        playlistId: String,
+        channel: Channel,
+    ): ChannelEpg? =
+        withContext(Dispatchers.IO) {
+            if (channel.contentType != Channel.CONTENT_LIVE || channel.id.isBlank()) {
+                return@withContext null
+            }
+            val playlist = playlistDao.getById(playlistId) ?: return@withContext null
+            val now = clock()
+
+            when (playlist.type.uppercase()) {
+                PlaylistEntity.TYPE_XTREAM -> {
+                    val cacheKey = "$playlistId:${channel.id}"
+                    val cached = shortEpgCache[cacheKey]
+                    if (cached != null && (now - cached.first) < SHORT_EPG_TTL_MS) {
+                        return@withContext cached.second.takeUnless { it.isEmpty }
+                    }
+                    val epg =
+                        runCatching {
+                            xtreamDataSource.fetchShortEpg(
+                                host = playlist.urlOrHost,
+                                username = playlist.username.orEmpty(),
+                                password = playlist.password.orEmpty(),
+                                streamId = channel.id,
+                                nowMs = now,
+                            )
+                        }.getOrNull() ?: return@withContext null
+                    shortEpgCache[cacheKey] = now to epg
+                    epg.takeUnless { it.isEmpty }
+                }
+                PlaylistEntity.TYPE_M3U -> {
+                    val epgUrl = playlist.epgUrl?.takeIf { it.isNotBlank() } ?: return@withContext null
+                    val guide = loadXmltvGuide(epgUrl, now)
+                    guide[channel.id.lowercase()]?.takeUnless { it.isEmpty }
+                }
+                else -> null
+            }
+        }
+
+    suspend fun loadXmltvForPlaylist(playlistId: String): Map<String, ChannelEpg> =
+        withContext(Dispatchers.IO) {
+            val playlist = playlistDao.getById(playlistId) ?: return@withContext emptyMap()
+            val epgUrl = playlist.epgUrl?.takeIf { it.isNotBlank() } ?: return@withContext emptyMap()
+            loadXmltvGuide(epgUrl, clock())
+        }
+
+    private suspend fun loadXmltvGuide(
+        epgUrl: String,
+        nowMs: Long,
+    ): Map<String, ChannelEpg> {
+        val cached = xmltvCache[epgUrl]
+        if (cached != null && (nowMs - cached.first) < XMLTV_TTL_MS) {
+            return cached.second
+        }
+        val parsed = runCatching { m3uDataSource.fetchXmltv(epgUrl, nowMs) }.getOrNull().orEmpty()
+        if (parsed.isNotEmpty()) {
+            xmltvCache[epgUrl] = nowMs to parsed
+        }
+        return parsed
+    }
+
     suspend fun testXtreamConnection(
         host: String,
         username: String,
@@ -476,6 +543,8 @@ class IPTVRepository(
         private const val LEGACY_PLAYLIST_PREFS = "saved_playlists"
         private const val LEGACY_CACHE_PREFS = "playlist_cache"
         private const val MIN_RESUME_POSITION_MS = 5_000L
+        private const val SHORT_EPG_TTL_MS = 5L * 60L * 1_000L
+        private const val XMLTV_TTL_MS = 30L * 60L * 1_000L
         const val DEFAULT_CACHE_VALIDITY_MS = 15L * 24 * 60 * 60 * 1000L
 
         @Volatile

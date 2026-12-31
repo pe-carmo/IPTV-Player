@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.data.local.PlaylistEntity
 import com.pcarmo.iptvplayer.model.Channel
+import com.pcarmo.iptvplayer.model.ChannelEpg
 import com.pcarmo.iptvplayer.model.PlaylistConfig
 import com.pcarmo.iptvplayer.model.SeriesEpisode
 import com.pcarmo.iptvplayer.repository.IPTVRepository
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 enum class ThemeMode {
     SYSTEM,
@@ -43,6 +45,8 @@ data class IPTVUiState(
     val recentChannels: List<Channel> = emptyList(),
     val selectedChannel: Channel? = null,
     val selectedChannelResumeMs: Long = 0L,
+    val activeChannelEpg: ChannelEpg? = null,
+    val epgByChannelId: Map<String, ChannelEpg> = emptyMap(),
     val selectedSeries: Channel? = null,
     val seriesEpisodes: List<SeriesEpisode> = emptyList(),
     val isLoadingEpisodes: Boolean = false,
@@ -85,6 +89,9 @@ class IPTVViewModel(
     private var recentJob: Job? = null
     private val staleContentTabs = mutableSetOf<ContentTab>()
     private var savedPlaylistsReturnScreen: Screen = Screen.Settings
+    private var activeEpgJob: Job? = null
+    private var xmltvJob: Job? = null
+    private val requestedEpgKeys = ConcurrentHashMap.newKeySet<String>()
 
     private val _uiState =
         MutableStateFlow(
@@ -185,6 +192,7 @@ class IPTVViewModel(
     fun addM3UPlaylist(
         name: String,
         url: String,
+        epgUrl: String = "",
     ) {
         UrlUtils.parseXtreamFromM3U(url)?.let { (host, username, password) ->
             val displayName = name.ifBlank { "$username@$host" }
@@ -199,6 +207,7 @@ class IPTVViewModel(
                 displayName = name.ifBlank { "M3U" },
                 type = PlaylistEntity.TYPE_M3U,
                 urlOrHost = trimmedUrl,
+                epgUrl = epgUrl.trim().takeIf { it.isNotBlank() },
             )
         saveAndActivatePlaylist(entity, forceRefresh = true)
     }
@@ -254,6 +263,8 @@ class IPTVViewModel(
         val active = repository.getPlaylistById(id)
         val isXtream = active?.type.equals(PlaylistEntity.TYPE_XTREAM, ignoreCase = true)
         staleContentTabs.clear()
+        requestedEpgKeys.clear()
+        xmltvJob?.cancel()
         _uiState.value =
             _uiState.value.copy(
                 activePlaylistId = id,
@@ -262,6 +273,8 @@ class IPTVViewModel(
                 selectedContentTab = ContentTab.LIVE,
                 selectedSeries = null,
                 seriesEpisodes = emptyList(),
+                activeChannelEpg = null,
+                epgByChannelId = emptyMap(),
                 loadingPlaylistId = id,
                 channels = emptyList(),
                 filteredChannels = emptyList(),
@@ -383,6 +396,9 @@ class IPTVViewModel(
                     if (_uiState.value.selectedCategory != null || _uiState.value.searchQuery.isNotBlank()) {
                         filterChannels()
                     }
+                    if (contentType == Channel.CONTENT_LIVE) {
+                        preloadXmltv(playlistId)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -412,19 +428,80 @@ class IPTVViewModel(
                 } else {
                     0L
                 }
+            val cachedEpg = _uiState.value.epgByChannelId[channel.id.lowercase()]
             _uiState.value =
                 _uiState.value.copy(
                     orientationBeforeStream =
                         getApplication<Application>().resources.configuration.orientation,
                     selectedChannel = channel,
                     selectedChannelResumeMs = savedResume,
+                    activeChannelEpg = cachedEpg,
                     selectedSeries = null,
                     currentScreen = Screen.VideoPlayer,
                 )
             if (channel.dbId > 0L) {
                 repository.recordChannelWatched(channel.dbId)
             }
+            if (channel.contentType == Channel.CONTENT_LIVE && channel.id.isNotBlank()) {
+                loadActiveChannelEpg(channel)
+            }
         }
+    }
+
+    fun requestEpgForChannel(channel: Channel) {
+        val playlistId = _uiState.value.activePlaylistId ?: return
+        if (channel.contentType != Channel.CONTENT_LIVE || channel.id.isBlank()) return
+        val key = channel.id.lowercase()
+        if (_uiState.value.epgByChannelId.containsKey(key)) return
+        val requestKey = "$playlistId:$key"
+        if (!requestedEpgKeys.add(requestKey)) return
+
+        viewModelScope.launch {
+            val epg = repository.getChannelEpg(playlistId, channel)
+            if (epg != null && _uiState.value.activePlaylistId == playlistId) {
+                _uiState.value =
+                    _uiState.value.copy(
+                        epgByChannelId = _uiState.value.epgByChannelId + (key to epg),
+                    )
+            }
+        }
+    }
+
+    private fun loadActiveChannelEpg(channel: Channel) {
+        val playlistId = _uiState.value.activePlaylistId ?: return
+        activeEpgJob?.cancel()
+        activeEpgJob =
+            viewModelScope.launch {
+                val epg = repository.getChannelEpg(playlistId, channel)
+                if (_uiState.value.selectedChannel?.url == channel.url) {
+                    val key = channel.id.lowercase()
+                    val updatedMap =
+                        if (epg != null) {
+                            _uiState.value.epgByChannelId + (key to epg)
+                        } else {
+                            _uiState.value.epgByChannelId
+                        }
+                    _uiState.value =
+                        _uiState.value.copy(
+                            activeChannelEpg = epg,
+                            epgByChannelId = updatedMap,
+                        )
+                }
+            }
+    }
+
+    private fun preloadXmltv(playlistId: String) {
+        xmltvJob?.cancel()
+        xmltvJob =
+            viewModelScope.launch {
+                val guide = repository.loadXmltvForPlaylist(playlistId)
+                if (guide.isNotEmpty() && _uiState.value.activePlaylistId == playlistId) {
+                    _uiState.value =
+                        _uiState.value.copy(
+                            epgByChannelId = _uiState.value.epgByChannelId + guide,
+                        )
+                }
+            }
     }
 
     fun openSeries(series: Channel) {

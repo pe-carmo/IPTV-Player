@@ -13,7 +13,7 @@ A simple Android IPTV app to stream live TV channels.
 - [x] Favorites and recently watched channels
 - [x] Player UX polish (aspect ratio toggle, channel zapping, audio/subtitle track picker, PiP)
 - [x] VOD & Series support
-- [ ] EPG (Electronic Program Guide) support
+- [x] EPG (Electronic Program Guide) support
 - [x] Android TV / Chromecast D-pad remote support
 - [ ] Google Cast support
 

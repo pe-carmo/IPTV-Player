@@ -99,3 +99,17 @@ data class XtreamEpisode(
     val container_extension: String? = null,
     val season: Int = 1,
 )
+
+data class XtreamShortEpgResponse(
+    val epg_listings: List<XtreamEpgListing>? = null,
+)
+
+data class XtreamEpgListing(
+    val id: String? = null,
+    val title: String? = null,
+    val description: String? = null,
+    val start: String? = null,
+    val end: String? = null,
+    val start_timestamp: String? = null,
+    val stop_timestamp: String? = null,
+)

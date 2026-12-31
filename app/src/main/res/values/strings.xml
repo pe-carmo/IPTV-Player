@@ -54,6 +54,11 @@
     <string name="add_playlist">Add Playlist</string>
     <string name="add_m3u_url">Add M3U URL</string>
     <string name="add_xtream_code">Add Xtream-Code</string>
+    <string name="add_from_phone">Add from Phone</string>
+    <string name="qr_scan_title">Scan with your phone</string>
+    <string name="qr_scan_subtitle">Connect to the same Wi-Fi and scan the QR code or open this URL in your phone browser:</string>
+    <string name="qr_waiting_for_phone">Waiting for playlist from phone…</string>
+    <string name="qr_no_wifi">No local Wi-Fi IP detected. Make sure this device is connected to Wi-Fi.</string>
     <string name="add_sample_playlist">Load Sample Playlist</string>
     <string name="no_playlists_saved">No playlists saved.</string>
 
@@ -63,6 +68,9 @@
 
     <string name="display_name">Display name</string>
     <string name="m3u_url">M3U URL</string>
+    <string name="epg_url_optional">EPG XMLTV URL (optional)</string>
+    <string name="now_playing_prefix">Now: %1$s</string>
+    <string name="up_next_prefix">Next: %1$s</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
     <string name="m3u_playlist">M3U Playlist</string>
