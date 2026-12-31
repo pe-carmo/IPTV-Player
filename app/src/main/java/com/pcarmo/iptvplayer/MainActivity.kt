@@ -150,12 +150,16 @@ fun IptvApp(
                         uiState.selectedChannel?.let { channel ->
                             VideoPlayerScreen(
                                 channel = channel,
+                                allChannels = uiState.channels,
+                                favoriteChannels = uiState.favoriteChannels,
+                                recentChannels = uiState.recentChannels,
                                 onBackClick = { viewModel.clearSelectedChannel() },
                                 orientationBeforeStream = uiState.orientationBeforeStream,
                                 isInPipMode = isInPipMode,
                                 initialPositionMs = uiState.selectedChannelResumeMs,
                                 onSaveProgress = { pos, dur -> viewModel.savePlaybackProgress(channel, pos, dur) },
                                 onToggleFavorite = { viewModel.toggleFavorite(channel) },
+                                onSelectChannel = { next -> viewModel.selectChannel(next) },
                                 onPreviousChannel = { viewModel.switchToPreviousChannel() },
                                 onNextChannel = { viewModel.switchToNextChannel() },
                                 onEnterPip = onEnterPipRequest,

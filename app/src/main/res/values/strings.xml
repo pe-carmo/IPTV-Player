@@ -90,6 +90,10 @@
     <string name="close">Close</string>
     <string name="enter_pip">Picture-in-Picture</string>
     <string name="pip_short">PiP</string>
+    <string name="channels_list">Channels List</string>
+    <string name="all_channels">All</string>
+    <string name="brightness">Brightness</string>
+    <string name="volume">Volume</string>
     <string name="stream_unavailable_message">Stream could not be played</string>
     <string name="server_returned_http">Server returned HTTP %1$d. The stream is unavailable.</string>
 

@@ -3,11 +3,11 @@
 A simple Android IPTV app to stream live TV channels.
 
 ## Features
-- **M3U & Xtream Codes support** (including automatic Xtream credential extraction from M3U URLs)
-- **Multiple playlists** with local **Room** persistence, 15-day cache TTL, offline fallback, and streaming M3U parsing for large playlists
-- **Category browsing & relevance-ranked fuzzy search** across both categories and all channels
-- **Resilient live playback** with tuned live buffering, behind-live-window recovery, Xtream `.ts`/`.m3u8` auto-detection and automatic fallback, immediate connection cleanup for single-session providers, seamless screen rotation, and rotation lock
-- **Cached channel logos** via Coil (memory + disk cache)
+- **M3U & Xtream Codes support** (Live TV, VOD Movies, and Series/Episodes)
+- **Multiple playlists** with local Room persistence and playback resume
+- **Favorites, Recently Watched, & Fuzzy Search** across categories and channels
+- **In-player controls** including Channels List overlay, aspect ratio toggle, audio/subtitle track picker, and Picture-in-Picture (PiP)
+- **Android TV / Chromecast D-pad remote** support
 
 ## Future Enhancements
 - [x] Favorites and recently watched channels
