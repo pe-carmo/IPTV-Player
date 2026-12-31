@@ -21,6 +21,7 @@ import com.pcarmo.iptvplayer.model.Channel
         Index(value = ["playlistId", "name"]),
         Index(value = ["playlistId", "isFavorite"]),
         Index(value = ["playlistId", "lastWatchedAt"]),
+        Index(value = ["playlistId", "contentType", "groupName"]),
     ],
 )
 data class ChannelEntity(
@@ -36,6 +37,8 @@ data class ChannelEntity(
     val country: String,
     val isFavorite: Boolean = false,
     val lastWatchedAt: Long? = null,
+    val contentType: String = Channel.CONTENT_LIVE,
+    val resumePositionMs: Long = 0L,
 ) {
     fun toModel(): Channel =
         Channel(
@@ -49,6 +52,8 @@ data class ChannelEntity(
             dbId = id,
             isFavorite = isFavorite,
             lastWatchedAt = lastWatchedAt,
+            contentType = contentType,
+            resumePositionMs = resumePositionMs,
         )
 
     companion object {
@@ -57,6 +62,7 @@ data class ChannelEntity(
             channel: Channel,
             isFavorite: Boolean = channel.isFavorite,
             lastWatchedAt: Long? = channel.lastWatchedAt,
+            resumePositionMs: Long = channel.resumePositionMs,
         ): ChannelEntity =
             ChannelEntity(
                 playlistId = playlistId,
@@ -69,6 +75,8 @@ data class ChannelEntity(
                 country = channel.country,
                 isFavorite = isFavorite,
                 lastWatchedAt = lastWatchedAt,
+                contentType = channel.contentType,
+                resumePositionMs = resumePositionMs,
             )
     }
 }

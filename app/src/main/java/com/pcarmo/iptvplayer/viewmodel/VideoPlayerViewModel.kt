@@ -357,7 +357,10 @@ class VideoPlayerViewModel(
         return if (parts.isNotEmpty()) parts.joinToString(" • ") else "$fallbackPrefix $index"
     }
 
-    fun setUrl(url: String) {
+    fun setUrl(
+        url: String,
+        initialPositionMs: Long = 0L,
+    ) {
         if (requestedUrl == url && exoPlayer.currentMediaItem != null) {
             if (!exoPlayer.playWhenReady && !exoPlayer.isPlaying) {
                 exoPlayer.playWhenReady = true
@@ -368,10 +371,13 @@ class VideoPlayerViewModel(
 
         requestedUrl = url
         fallbackState.reset()
-        playUrlInternal(url)
+        playUrlInternal(url, initialPositionMs)
     }
 
-    private fun playUrlInternal(url: String) {
+    private fun playUrlInternal(
+        url: String,
+        initialPositionMs: Long = 0L,
+    ) {
         _playbackError.value = null
         exoPlayer.stop()
         evictIdleConnections()
@@ -381,6 +387,9 @@ class VideoPlayerViewModel(
         }
 
         exoPlayer.setMediaItem(mediaItemBuilder.build())
+        if (initialPositionMs > 0L) {
+            exoPlayer.seekTo(initialPositionMs)
+        }
         exoPlayer.playWhenReady = true
         exoPlayer.prepare()
         exoPlayer.play()

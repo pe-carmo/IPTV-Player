@@ -101,6 +101,8 @@ fun VideoPlayerScreen(
     onBackClick: () -> Unit,
     orientationBeforeStream: Int? = null,
     isInPipMode: Boolean = false,
+    initialPositionMs: Long = 0L,
+    onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit = { _, _ -> },
     onToggleFavorite: () -> Unit = {},
     onPreviousChannel: () -> Unit = {},
     onNextChannel: () -> Unit = {},
@@ -144,15 +146,40 @@ fun VideoPlayerScreen(
     val primaryControlFocusRequester = remember { FocusRequester() }
     val retryButtonFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(channel.url) {
-        vm.setUrl(channel.url)
+    LaunchedEffect(channel.url, initialPositionMs) {
+        vm.setUrl(channel.url, initialPositionMs)
         controlsVisible = true
         interactionNonce++
+    }
+
+    LaunchedEffect(channel.url, channel.contentType) {
+        if (channel.contentType == Channel.CONTENT_LIVE) return@LaunchedEffect
+        while (true) {
+            delay(5_000L)
+            if (exoPlayer.isPlaying) {
+                val pos = exoPlayer.currentPosition
+                val dur = exoPlayer.duration.coerceAtLeast(0L)
+                if (pos > 0L) {
+                    onSaveProgress(pos, dur)
+                }
+            }
+        }
+    }
+
+    fun persistCurrentProgress() {
+        if (channel.contentType != Channel.CONTENT_LIVE) {
+            val pos = exoPlayer.currentPosition
+            val dur = exoPlayer.duration.coerceAtLeast(0L)
+            if (pos > 0L) {
+                onSaveProgress(pos, dur)
+            }
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
             if (activity?.isChangingConfigurations != true) {
+                persistCurrentProgress()
                 vm.stopPlayback(clear = true)
             }
         }
@@ -178,6 +205,7 @@ fun VideoPlayerScreen(
             controlsVisible = false
             runCatching { rootFocusRequester.requestFocus() }
         } else {
+            persistCurrentProgress()
             vm.stopPlayback(clear = true)
             restoreAndUnlock(orientationBeforeStream)
             onBackClick()
@@ -193,6 +221,7 @@ fun VideoPlayerScreen(
                     Lifecycle.Event.ON_STOP -> {
                         if (activity?.isChangingConfigurations != true) {
                             stoppedByLifecycle = true
+                            persistCurrentProgress()
                             vm.stopPlayback()
                         }
                     }

@@ -65,3 +65,37 @@ data class XtreamChannel(
     val direct_source: String? = null,
     val tv_archive_duration: Int = 0,
 )
+
+data class XtreamVodStream(
+    val num: Int = 0,
+    val name: String = "",
+    val stream_type: String? = null,
+    val stream_id: Int = 0,
+    val stream_icon: String? = null,
+    val rating: String? = null,
+    val added: String? = null,
+    val category_id: String? = null,
+    val container_extension: String? = null,
+)
+
+data class XtreamSeries(
+    val num: Int = 0,
+    val name: String = "",
+    val series_id: Int = 0,
+    val cover: String? = null,
+    val plot: String? = null,
+    val rating: String? = null,
+    val category_id: String? = null,
+)
+
+data class XtreamSeriesInfoResponse(
+    val episodes: Map<String, List<XtreamEpisode>>? = null,
+)
+
+data class XtreamEpisode(
+    val id: String = "",
+    val episode_num: Int = 0,
+    val title: String = "",
+    val container_extension: String? = null,
+    val season: Int = 1,
+)

@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [PlaylistEntity::class, ChannelEntity::class],
-    version = 1,
+    entities = [PlaylistEntity::class, ChannelEntity::class, PlaybackProgressEntity::class],
+    version = 2,
     exportSchema = false,
 )
 abstract class IPTVDatabase : RoomDatabase() {
@@ -15,8 +17,36 @@ abstract class IPTVDatabase : RoomDatabase() {
 
     abstract fun channelDao(): ChannelDao
 
+    abstract fun playbackProgressDao(): PlaybackProgressDao
+
     companion object {
         private const val DATABASE_NAME = "iptv_player.db"
+
+        val MIGRATION_1_2 =
+            object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "ALTER TABLE channels ADD COLUMN contentType TEXT NOT NULL DEFAULT 'LIVE'",
+                    )
+                    db.execSQL(
+                        "ALTER TABLE channels ADD COLUMN resumePositionMs INTEGER NOT NULL DEFAULT 0",
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS index_channels_playlistId_contentType_groupName " +
+                            "ON channels (playlistId, contentType, groupName)",
+                    )
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS playback_progress (
+                            streamUrl TEXT NOT NULL PRIMARY KEY,
+                            positionMs INTEGER NOT NULL,
+                            durationMs INTEGER NOT NULL,
+                            updatedAt INTEGER NOT NULL
+                        )
+                        """.trimIndent(),
+                    )
+                }
+            }
 
         @Volatile
         private var instance: IPTVDatabase? = null
@@ -28,7 +58,8 @@ abstract class IPTVDatabase : RoomDatabase() {
                         context.applicationContext,
                         IPTVDatabase::class.java,
                         DATABASE_NAME,
-                    ).fallbackToDestructiveMigration(dropAllTables = true)
+                    ).addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }
             }

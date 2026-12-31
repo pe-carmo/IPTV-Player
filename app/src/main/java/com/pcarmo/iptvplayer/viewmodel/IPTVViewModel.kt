@@ -9,6 +9,7 @@ import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.data.local.PlaylistEntity
 import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.model.PlaylistConfig
+import com.pcarmo.iptvplayer.model.SeriesEpisode
 import com.pcarmo.iptvplayer.repository.IPTVRepository
 import com.pcarmo.iptvplayer.util.FuzzySearch
 import com.pcarmo.iptvplayer.util.UrlUtils
@@ -27,12 +28,26 @@ enum class ThemeMode {
     DARK,
 }
 
+enum class ContentTab(
+    val contentType: String,
+) {
+    LIVE(Channel.CONTENT_LIVE),
+    MOVIES(Channel.CONTENT_VOD),
+    SERIES(Channel.CONTENT_SERIES),
+}
+
 data class IPTVUiState(
     val channels: List<Channel> = emptyList(),
     val filteredChannels: List<Channel> = emptyList(),
     val favoriteChannels: List<Channel> = emptyList(),
     val recentChannels: List<Channel> = emptyList(),
     val selectedChannel: Channel? = null,
+    val selectedChannelResumeMs: Long = 0L,
+    val selectedSeries: Channel? = null,
+    val seriesEpisodes: List<SeriesEpisode> = emptyList(),
+    val isLoadingEpisodes: Boolean = false,
+    val isXtreamPlaylist: Boolean = false,
+    val selectedContentTab: ContentTab = ContentTab.LIVE,
     val isLoading: Boolean = false,
     val loadingStatus: String = "",
     val loadingProgress: Float = 0f,
@@ -87,11 +102,15 @@ class IPTVViewModel(
 
         viewModelScope.launch {
             repository.observeActivePlaylist().collect { active ->
+                val isXtream = active?.type.equals(PlaylistEntity.TYPE_XTREAM, ignoreCase = true)
+                val nextTab = if (isXtream) _uiState.value.selectedContentTab else ContentTab.LIVE
                 _uiState.value =
                     _uiState.value.copy(
                         activePlaylistId = active?.id,
+                        isXtreamPlaylist = isXtream,
+                        selectedContentTab = nextTab,
                     )
-                observeUserChannelLists(active?.id)
+                observeUserChannelLists(active?.id, nextTab.contentType)
             }
         }
 
@@ -206,9 +225,15 @@ class IPTVViewModel(
         forceRefresh: Boolean,
     ) {
         repository.setActivePlaylist(id)
+        val active = repository.getPlaylistById(id)
+        val isXtream = active?.type.equals(PlaylistEntity.TYPE_XTREAM, ignoreCase = true)
         _uiState.value =
             _uiState.value.copy(
                 activePlaylistId = id,
+                isXtreamPlaylist = isXtream,
+                selectedContentTab = ContentTab.LIVE,
+                selectedSeries = null,
+                seriesEpisodes = emptyList(),
                 loadingPlaylistId = id,
                 channels = emptyList(),
                 filteredChannels = emptyList(),
@@ -217,7 +242,31 @@ class IPTVViewModel(
                 searchQuery = "",
                 error = null,
             )
-        syncPlaylist(id, forceRefresh = forceRefresh)
+        observeUserChannelLists(id, ContentTab.LIVE.contentType)
+        syncPlaylist(id, forceRefresh = forceRefresh, contentType = ContentTab.LIVE.contentType)
+    }
+
+    fun selectContentTab(tab: ContentTab) {
+        val current = _uiState.value
+        val activeId = current.activePlaylistId ?: return
+        if (current.selectedContentTab == tab && current.channels.isNotEmpty()) return
+
+        _uiState.value =
+            current.copy(
+                selectedContentTab = tab,
+                selectedCategory = null,
+                selectedGroup = "All",
+                searchQuery = "",
+                selectedSeries = null,
+                seriesEpisodes = emptyList(),
+                channels = emptyList(),
+                filteredChannels = emptyList(),
+                channelListFirstVisibleIndex = 0,
+                channelListFirstVisibleScrollOffset = 0,
+                error = null,
+            )
+        observeUserChannelLists(activeId, tab.contentType)
+        syncPlaylist(activeId, forceRefresh = false, contentType = tab.contentType)
     }
 
     fun removePlaylist(id: String) {
@@ -242,6 +291,7 @@ class IPTVViewModel(
     private fun syncPlaylist(
         playlistId: String,
         forceRefresh: Boolean,
+        contentType: String = _uiState.value.selectedContentTab.contentType,
     ) {
         syncJob?.cancel()
         syncJob =
@@ -255,7 +305,12 @@ class IPTVViewModel(
                         loadingProgress = if (forceRefresh) 0.25f else 0.5f,
                     )
                 try {
-                    val channels = repository.syncPlaylist(playlistId, forceRefresh = forceRefresh)
+                    val channels =
+                        repository.syncContent(
+                            playlistId = playlistId,
+                            contentType = contentType,
+                            forceRefresh = forceRefresh,
+                        )
                     _uiState.value =
                         _uiState.value.copy(
                             channels = channels,
@@ -285,17 +340,89 @@ class IPTVViewModel(
     }
 
     fun selectChannel(channel: Channel) {
-        _uiState.value =
-            _uiState.value.copy(
-                orientationBeforeStream =
-                    getApplication<Application>().resources.configuration.orientation,
-                selectedChannel = channel,
-                currentScreen = Screen.VideoPlayer,
-            )
-        if (channel.dbId > 0L) {
-            viewModelScope.launch {
+        if (channel.contentType == Channel.CONTENT_SERIES && channel.url.isBlank()) {
+            openSeries(channel)
+            return
+        }
+
+        viewModelScope.launch {
+            val savedResume =
+                if (channel.contentType != Channel.CONTENT_LIVE) {
+                    val fromProgress = repository.getResumePosition(channel.url)
+                    if (fromProgress > 0L) fromProgress else channel.resumePositionMs
+                } else {
+                    0L
+                }
+            _uiState.value =
+                _uiState.value.copy(
+                    orientationBeforeStream =
+                        getApplication<Application>().resources.configuration.orientation,
+                    selectedChannel = channel,
+                    selectedChannelResumeMs = savedResume,
+                    selectedSeries = null,
+                    currentScreen = Screen.VideoPlayer,
+                )
+            if (channel.dbId > 0L) {
                 repository.recordChannelWatched(channel.dbId)
             }
+        }
+    }
+
+    fun openSeries(series: Channel) {
+        val playlistId = _uiState.value.activePlaylistId ?: return
+        _uiState.value =
+            _uiState.value.copy(
+                selectedSeries = series,
+                seriesEpisodes = emptyList(),
+                isLoadingEpisodes = true,
+            )
+        viewModelScope.launch {
+            if (series.dbId > 0L) {
+                repository.recordChannelWatched(series.dbId)
+            }
+            val episodes =
+                runCatching {
+                    repository.getSeriesEpisodes(
+                        playlistId = playlistId,
+                        seriesId = series.id,
+                        seriesName = series.name,
+                        cover = series.logo,
+                    )
+                }.getOrDefault(emptyList())
+            _uiState.value =
+                _uiState.value.copy(
+                    seriesEpisodes = episodes,
+                    isLoadingEpisodes = false,
+                )
+        }
+    }
+
+    fun dismissSeriesDialog() {
+        _uiState.value =
+            _uiState.value.copy(
+                selectedSeries = null,
+                seriesEpisodes = emptyList(),
+                isLoadingEpisodes = false,
+            )
+    }
+
+    fun playSeriesEpisode(episode: SeriesEpisode) {
+        selectChannel(episode.toPlayableChannel())
+    }
+
+    fun savePlaybackProgress(
+        channel: Channel,
+        positionMs: Long,
+        durationMs: Long,
+    ) {
+        if (channel.contentType == Channel.CONTENT_LIVE || channel.url.isBlank()) return
+        viewModelScope.launch {
+            repository.saveResumePosition(
+                streamUrl = channel.url,
+                channelDbId = channel.dbId,
+                positionMs = positionMs,
+                durationMs = durationMs,
+            )
         }
     }
 
@@ -350,7 +477,10 @@ class IPTVViewModel(
         }
     }
 
-    private fun observeUserChannelLists(playlistId: String?) {
+    private fun observeUserChannelLists(
+        playlistId: String?,
+        contentType: String = _uiState.value.selectedContentTab.contentType,
+    ) {
         favoritesJob?.cancel()
         recentJob?.cancel()
 
@@ -365,7 +495,7 @@ class IPTVViewModel(
 
         favoritesJob =
             viewModelScope.launch {
-                repository.observeFavorites(playlistId).collect { favorites ->
+                repository.observeFavorites(playlistId, contentType).collect { favorites ->
                     _uiState.value = _uiState.value.copy(favoriteChannels = favorites)
                     if (_uiState.value.selectedCategory == CATEGORY_FAVORITES) {
                         filterChannels()
@@ -375,7 +505,7 @@ class IPTVViewModel(
 
         recentJob =
             viewModelScope.launch {
-                repository.observeRecentlyWatched(playlistId).collect { recent ->
+                repository.observeRecentlyWatched(playlistId, contentType).collect { recent ->
                     _uiState.value = _uiState.value.copy(recentChannels = recent)
                     if (_uiState.value.selectedCategory == CATEGORY_RECENT) {
                         filterChannels()
@@ -483,7 +613,11 @@ class IPTVViewModel(
 
     fun refreshCurrentPlaylist() {
         val activePlaylistId = _uiState.value.activePlaylistId ?: return
-        syncPlaylist(activePlaylistId, forceRefresh = true)
+        syncPlaylist(
+            playlistId = activePlaylistId,
+            forceRefresh = true,
+            contentType = _uiState.value.selectedContentTab.contentType,
+        )
     }
 
     companion object {

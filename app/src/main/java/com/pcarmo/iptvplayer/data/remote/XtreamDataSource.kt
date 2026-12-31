@@ -2,6 +2,7 @@ package com.pcarmo.iptvplayer.data.remote
 
 import com.pcarmo.iptvplayer.api.XtreamApiService
 import com.pcarmo.iptvplayer.model.Channel
+import com.pcarmo.iptvplayer.model.SeriesEpisode
 import com.pcarmo.iptvplayer.model.XtreamChannel
 import com.pcarmo.iptvplayer.util.UrlUtils
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +76,120 @@ open class XtreamDataSource(
                 channels = channels,
                 preferredExtension = preferredExtension,
             )
+        }
+
+    open suspend fun fetchVodMovies(
+        host: String,
+        username: String,
+        password: String,
+    ): List<Channel> =
+        withContext(Dispatchers.IO) {
+            val base = normalizeBaseUrl(host)
+            val service = createService(base)
+
+            val categoriesResponse = service.getVodCategories(username, password)
+            val categoryMap =
+                if (categoriesResponse.isSuccessful && categoriesResponse.body() != null) {
+                    categoriesResponse.body()!!.associate { it.category_id to it.category_name }
+                } else {
+                    emptyMap()
+                }
+
+            val response = service.getVodStreams(username, password)
+            if (!response.isSuccessful || response.body() == null) {
+                val err = response.errorBody()?.string()
+                throw IOException("Failed to fetch VOD movies: HTTP ${response.code()} ${err.orEmpty()}".trim())
+            }
+
+            val trimmedHost = base.trimEnd('/')
+            response.body()!!.map { vod ->
+                val ext = vod.container_extension?.takeIf { it.isNotBlank() } ?: "mp4"
+                val categoryName = categoryMap[vod.category_id.orEmpty()] ?: "Movies"
+                Channel(
+                    id = vod.stream_id.toString(),
+                    name = vod.name,
+                    url = "$trimmedHost/movie/$username/$password/${vod.stream_id}.$ext",
+                    logo = vod.stream_icon.orEmpty(),
+                    group = categoryName,
+                    contentType = Channel.CONTENT_VOD,
+                )
+            }
+        }
+
+    open suspend fun fetchSeries(
+        host: String,
+        username: String,
+        password: String,
+    ): List<Channel> =
+        withContext(Dispatchers.IO) {
+            val base = normalizeBaseUrl(host)
+            val service = createService(base)
+
+            val categoriesResponse = service.getSeriesCategories(username, password)
+            val categoryMap =
+                if (categoriesResponse.isSuccessful && categoriesResponse.body() != null) {
+                    categoriesResponse.body()!!.associate { it.category_id to it.category_name }
+                } else {
+                    emptyMap()
+                }
+
+            val response = service.getSeries(username, password)
+            if (!response.isSuccessful || response.body() == null) {
+                val err = response.errorBody()?.string()
+                throw IOException("Failed to fetch series: HTTP ${response.code()} ${err.orEmpty()}".trim())
+            }
+
+            response.body()!!.map { series ->
+                val categoryName = categoryMap[series.category_id.orEmpty()] ?: "Series"
+                Channel(
+                    id = series.series_id.toString(),
+                    name = series.name,
+                    url = "",
+                    logo = series.cover.orEmpty(),
+                    group = categoryName,
+                    contentType = Channel.CONTENT_SERIES,
+                )
+            }
+        }
+
+    open suspend fun fetchSeriesEpisodes(
+        host: String,
+        username: String,
+        password: String,
+        seriesId: String,
+        seriesName: String,
+        cover: String,
+    ): List<SeriesEpisode> =
+        withContext(Dispatchers.IO) {
+            val base = normalizeBaseUrl(host)
+            val service = createService(base)
+
+            val response = service.getSeriesInfo(username, password, seriesId = seriesId)
+            if (!response.isSuccessful || response.body() == null) {
+                val err = response.errorBody()?.string()
+                throw IOException("Failed to fetch episodes: HTTP ${response.code()} ${err.orEmpty()}".trim())
+            }
+
+            val trimmedHost = base.trimEnd('/')
+            val episodesMap = response.body()!!.episodes.orEmpty()
+            episodesMap
+                .flatMap { (seasonKey, episodes) ->
+                    val seasonNum = seasonKey.toIntOrNull() ?: 1
+                    episodes.map { ep ->
+                        val ext = ep.container_extension?.takeIf { it.isNotBlank() } ?: "mp4"
+                        val resolvedSeason = if (ep.season > 0) ep.season else seasonNum
+                        SeriesEpisode(
+                            id = ep.id,
+                            seriesId = seriesId,
+                            seriesName = seriesName,
+                            season = resolvedSeason,
+                            episodeNum = ep.episode_num,
+                            title = ep.title.ifBlank { "Episode ${ep.episode_num}" },
+                            url = "$trimmedHost/series/$username/$password/${ep.id}.$ext",
+                            logo = cover,
+                        )
+                    }
+                }.sortedWith(compareBy<SeriesEpisode> { it.season }.thenBy { it.episodeNum })
         }
 
     open suspend fun testConnection(

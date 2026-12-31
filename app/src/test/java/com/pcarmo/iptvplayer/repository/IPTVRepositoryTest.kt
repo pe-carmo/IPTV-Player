@@ -8,6 +8,7 @@ import com.pcarmo.iptvplayer.data.remote.M3UDataSource
 import com.pcarmo.iptvplayer.data.remote.XtreamDataSource
 import com.pcarmo.iptvplayer.data.remote.XtreamFetchResult
 import com.pcarmo.iptvplayer.model.Channel
+import com.pcarmo.iptvplayer.model.SeriesEpisode
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -226,6 +227,63 @@ class IPTVRepositoryTest {
             assertEquals(listOf("Two Ch"), repository.syncPlaylist("pl2", forceRefresh = false).map { it.name })
         }
 
+    @Test
+    fun syncsVodAndSeriesAndPersistsResumePosition() =
+        runTest {
+            val playlist =
+                PlaylistEntity(
+                    id = "xtream-vod",
+                    displayName = "Xtream VOD",
+                    type = PlaylistEntity.TYPE_XTREAM,
+                    urlOrHost = "http://xtream.example/",
+                    username = "u",
+                    password = "p",
+                )
+            repository.savePlaylist(playlist)
+            fakeXtream.nextVod =
+                listOf(
+                    Channel(
+                        id = "500",
+                        name = "Inception",
+                        url = "http://xtream.example/movie/u/p/500.mp4",
+                        group = "Sci-Fi",
+                        contentType = Channel.CONTENT_VOD,
+                    ),
+                )
+            fakeXtream.nextEpisodes =
+                listOf(
+                    SeriesEpisode(
+                        id = "900",
+                        seriesId = "77",
+                        seriesName = "Dark",
+                        season = 1,
+                        episodeNum = 1,
+                        title = "Secrets",
+                        url = "http://xtream.example/series/u/p/900.mp4",
+                    ),
+                )
+
+            val movies = repository.syncContent(playlist.id, Channel.CONTENT_VOD, forceRefresh = true)
+            assertEquals(1, movies.size)
+            val movie = movies.single()
+
+            repository.saveResumePosition(movie.url, movie.dbId, positionMs = 120_000L, durationMs = 7_200_000L)
+            assertEquals(120_000L, repository.getResumePosition(movie.url))
+
+            // Resume position preserved across VOD refresh
+            val refreshedMovies = repository.syncContent(playlist.id, Channel.CONTENT_VOD, forceRefresh = true)
+            assertEquals(120_000L, refreshedMovies.single().resumePositionMs)
+
+            // Series episode resume position enriched on load and cleared when near end (>95%)
+            val epUrl = "http://xtream.example/series/u/p/900.mp4"
+            repository.saveResumePosition(epUrl, channelDbId = 0L, positionMs = 600_000L, durationMs = 3_000_000L)
+            val episodes = repository.getSeriesEpisodes(playlist.id, "77", "Dark", "")
+            assertEquals(600_000L, episodes.single().resumePositionMs)
+
+            repository.saveResumePosition(epUrl, channelDbId = 0L, positionMs = 2_900_000L, durationMs = 3_000_000L)
+            assertEquals(0L, repository.getResumePosition(epUrl))
+        }
+
     private class FakeM3UDataSource : M3UDataSource(OkHttpClient()) {
         val channelsByUrl = mutableMapOf<String, List<Channel>>()
         var fetchCount = 0
@@ -248,11 +306,35 @@ class IPTVRepositoryTest {
 
     private class FakeXtreamDataSource : XtreamDataSource(OkHttpClient()) {
         var nextResult = XtreamFetchResult(emptyList(), "ts")
+        var nextVod: List<Channel> = emptyList()
+        var nextSeries: List<Channel> = emptyList()
+        var nextEpisodes: List<SeriesEpisode> = emptyList()
 
         override suspend fun fetchChannels(
             host: String,
             username: String,
             password: String,
         ): XtreamFetchResult = nextResult
+
+        override suspend fun fetchVodMovies(
+            host: String,
+            username: String,
+            password: String,
+        ): List<Channel> = nextVod
+
+        override suspend fun fetchSeries(
+            host: String,
+            username: String,
+            password: String,
+        ): List<Channel> = nextSeries
+
+        override suspend fun fetchSeriesEpisodes(
+            host: String,
+            username: String,
+            password: String,
+            seriesId: String,
+            seriesName: String,
+            cover: String,
+        ): List<SeriesEpisode> = nextEpisodes
     }
 }
