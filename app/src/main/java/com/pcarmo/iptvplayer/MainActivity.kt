@@ -1,12 +1,17 @@
 package com.pcarmo.iptvplayer
 
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -16,6 +21,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,29 +34,94 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import com.pcarmo.iptvplayer.ui.screens.ChannelListScreen
 import com.pcarmo.iptvplayer.ui.screens.SavedPlaylistsScreen
+import com.pcarmo.iptvplayer.ui.screens.SettingsScreen
 import com.pcarmo.iptvplayer.ui.screens.VideoPlayerScreen
 import com.pcarmo.iptvplayer.ui.theme.IptvPlayerTheme
 import com.pcarmo.iptvplayer.viewmodel.IPTVViewModel
 import com.pcarmo.iptvplayer.viewmodel.Screen
+import com.pcarmo.iptvplayer.viewmodel.ThemeMode
 
 class MainActivity : ComponentActivity() {
+    private var isInPipModeState by mutableStateOf(false)
+    private var isVideoScreenActive: Boolean = false
+
     @UnstableApi
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            IptvPlayerTheme {
-                IptvApp()
-            }
+            IptvApp(
+                isInPipMode = isInPipModeState,
+                onVideoScreenActiveChanged = { active ->
+                    isVideoScreenActive = active
+                    updateAutoPipParams(active)
+                },
+                onEnterPipRequest = { enterPipIfSupported() },
+            )
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (isVideoScreenActive && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            enterPipIfSupported()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipModeState = isInPictureInPictureMode
+    }
+
+    private fun supportsPip(): Boolean = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun buildPipParams(autoEnter: Boolean = isVideoScreenActive): PictureInPictureParams {
+        val builder =
+            PictureInPictureParams
+                .Builder()
+                .setAspectRatio(Rational(16, 9))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+        }
+        return builder.build()
+    }
+
+    private fun updateAutoPipParams(active: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsPip()) {
+            runCatching { setPictureInPictureParams(buildPipParams(autoEnter = active)) }
+        }
+    }
+
+    private fun enterPipIfSupported() {
+        if (supportsPip() && !isInPictureInPictureMode) {
+            runCatching { enterPictureInPictureMode(buildPipParams(autoEnter = isVideoScreenActive)) }
         }
     }
 }
 
 @UnstableApi
 @Composable
-fun IptvApp() {
+fun IptvApp(
+    isInPipMode: Boolean = false,
+    onVideoScreenActiveChanged: (Boolean) -> Unit = {},
+    onEnterPipRequest: () -> Unit = {},
+) {
     val viewModel: IPTVViewModel = viewModel()
     val uiState by viewModel.uiState.collectAsState()
+
+    val darkTheme =
+        when (uiState.themeMode) {
+            ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+        }
+
+    LaunchedEffect(uiState.currentScreen) {
+        onVideoScreenActiveChanged(uiState.currentScreen == Screen.VideoPlayer)
+    }
 
     var showExitDialog by remember { mutableStateOf(false) }
     val activity = LocalActivity.current
@@ -59,87 +130,102 @@ fun IptvApp() {
     BackHandler(enabled = true) {
         when {
             uiState.currentScreen == Screen.VideoPlayer -> viewModel.clearSelectedChannel()
-            uiState.currentScreen == Screen.SavedPlaylists -> viewModel.navigateToChannelList()
+            uiState.currentScreen == Screen.SavedPlaylists -> viewModel.navigateToSettings()
+            uiState.currentScreen == Screen.Settings -> viewModel.navigateToChannelList()
             !isLandscape && uiState.selectedCategory != null -> viewModel.clearSelectedCategory()
             else -> showExitDialog = true
         }
     }
 
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-        ) {
-            when (uiState.currentScreen) {
-                Screen.VideoPlayer -> {
-                    uiState.selectedChannel?.let { channel ->
-                        VideoPlayerScreen(
-                            channel = channel,
-                            onBackClick = { viewModel.clearSelectedChannel() },
-                            orientationBeforeStream = uiState.orientationBeforeStream,
-                            onToggleFavorite = { viewModel.toggleFavorite(channel) },
-                            onPreviousChannel = { viewModel.switchToPreviousChannel() },
-                            onNextChannel = { viewModel.switchToNextChannel() },
+    IptvPlayerTheme(darkTheme = darkTheme) {
+        Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+            ) {
+                when (uiState.currentScreen) {
+                    Screen.VideoPlayer -> {
+                        uiState.selectedChannel?.let { channel ->
+                            VideoPlayerScreen(
+                                channel = channel,
+                                onBackClick = { viewModel.clearSelectedChannel() },
+                                orientationBeforeStream = uiState.orientationBeforeStream,
+                                isInPipMode = isInPipMode,
+                                onToggleFavorite = { viewModel.toggleFavorite(channel) },
+                                onPreviousChannel = { viewModel.switchToPreviousChannel() },
+                                onNextChannel = { viewModel.switchToNextChannel() },
+                                onEnterPip = onEnterPipRequest,
+                            )
+                        }
+                    }
+                    Screen.Settings -> {
+                        SettingsScreen(
+                            themeMode = uiState.themeMode,
+                            savedPlaylistsCount = uiState.savedPlaylists.size,
+                            onThemeModeChange = { mode -> viewModel.setThemeMode(mode) },
+                            onOpenPlaylists = { viewModel.navigateToSavedPlaylists() },
+                            onBack = { viewModel.navigateToChannelList() },
+                        )
+                    }
+                    Screen.SavedPlaylists -> {
+                        SavedPlaylistsScreen(
+                            playlists = uiState.savedPlaylists,
+                            activePlaylistId = uiState.activePlaylistId,
+                            loadingPlaylistId = uiState.loadingPlaylistId,
+                            onAddXtream = { name, host, username, password ->
+                                viewModel.addXtreamFromDialog(name, host, username, password)
+                            },
+                            onAddM3U = { name, url -> viewModel.addM3UPlaylist(name, url) },
+                            onValidateXtream = { host, username, password ->
+                                viewModel.validateXtream(host, username, password)
+                            },
+                            onAddSamplePlaylist = { viewModel.addSamplePlaylist() },
+                            onValidateM3U = { url -> viewModel.validateM3U(url) },
+                            onSelectPlaylist = { id -> viewModel.setActivePlaylist(id) },
+                            onDeletePlaylist = { id -> viewModel.removePlaylist(id) },
+                            onBack = { viewModel.navigateToSettings() },
+                        )
+                    }
+                    Screen.ChannelList -> {
+                        ChannelListScreen(
+                            uiState = uiState,
+                            onChannelClick = { channel -> viewModel.selectChannel(channel) },
+                            onToggleFavorite = { channel -> viewModel.toggleFavorite(channel) },
+                            onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) },
+                            onCategorySelect = { category -> viewModel.selectGroup(category) },
+                            onShowSettings = { viewModel.navigateToSettings() },
+                            onShowSavedPlaylists = { viewModel.navigateToSavedPlaylists() },
+                            onRefreshPlaylist = { viewModel.refreshCurrentPlaylist() },
+                            onBackToCategories = { viewModel.clearSelectedCategory() },
+                            onSaveScroll = { index, offset -> viewModel.saveChannelListScroll(index, offset) },
                         )
                     }
                 }
-                Screen.SavedPlaylists -> {
-                    SavedPlaylistsScreen(
-                        playlists = uiState.savedPlaylists,
-                        activePlaylistId = uiState.activePlaylistId,
-                        loadingPlaylistId = uiState.loadingPlaylistId,
-                        onAddXtream = { name, host, username, password ->
-                            viewModel.addXtreamFromDialog(name, host, username, password)
-                        },
-                        onAddM3U = { name, url -> viewModel.addM3UPlaylist(name, url) },
-                        onValidateXtream = { host, username, password ->
-                            viewModel.validateXtream(host, username, password)
-                        },
-                        onAddSamplePlaylist = { viewModel.addSamplePlaylist() },
-                        onValidateM3U = { url -> viewModel.validateM3U(url) },
-                        onSelectPlaylist = { id -> viewModel.setActivePlaylist(id) },
-                        onDeletePlaylist = { id -> viewModel.removePlaylist(id) },
-                        onBack = { viewModel.navigateToChannelList() },
-                    )
-                }
-                Screen.ChannelList -> {
-                    ChannelListScreen(
-                        uiState = uiState,
-                        onChannelClick = { channel -> viewModel.selectChannel(channel) },
-                        onToggleFavorite = { channel -> viewModel.toggleFavorite(channel) },
-                        onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) },
-                        onCategorySelect = { category -> viewModel.selectGroup(category) },
-                        onShowSavedPlaylists = { viewModel.navigateToSavedPlaylists() },
-                        onRefreshPlaylist = { viewModel.refreshCurrentPlaylist() },
-                        onBackToCategories = { viewModel.clearSelectedCategory() },
-                        onSaveScroll = { index, offset -> viewModel.saveChannelListScroll(index, offset) },
-                    )
-                }
-            }
 
-            if (showExitDialog) {
-                AlertDialog(
-                    onDismissRequest = { showExitDialog = false },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                showExitDialog = false
-                                activity?.finishAndRemoveTask()
-                            },
-                        ) {
-                            Text(stringResource(id = R.string.exit))
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showExitDialog = false }) {
-                            Text(stringResource(id = R.string.cancel))
-                        }
-                    },
-                    title = { Text(stringResource(id = R.string.exit_app_title)) },
-                    text = { Text(stringResource(id = R.string.exit_app_message)) },
-                )
+                if (showExitDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showExitDialog = false },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    showExitDialog = false
+                                    activity?.finishAndRemoveTask()
+                                },
+                            ) {
+                                Text(stringResource(id = R.string.exit))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showExitDialog = false }) {
+                                Text(stringResource(id = R.string.cancel))
+                            }
+                        },
+                        title = { Text(stringResource(id = R.string.exit_app_title)) },
+                        text = { Text(stringResource(id = R.string.exit_app_message)) },
+                    )
+                }
             }
         }
     }

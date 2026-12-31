@@ -4,6 +4,14 @@
 
     <string name="refresh_playlist">Refresh Playlist</string>
     <string name="playlists">Playlists</string>
+    <string name="settings">Settings</string>
+    <string name="manage_playlists">Manage Playlists</string>
+    <string name="saved_playlists_count">%1$d saved</string>
+    <string name="appearance">Appearance</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">Follow device theme</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
     <string name="search">Search</string>
     <string name="clear_search">Clear search</string>
     <string name="search_categories">Search categories &amp; channels</string>
@@ -63,6 +71,18 @@
     <string name="previous_channel">Previous channel</string>
     <string name="next_channel">Next channel</string>
     <string name="play_pause">Play or pause</string>
+    <string name="aspect_ratio">Aspect ratio</string>
+    <string name="resize_fit">FIT</string>
+    <string name="resize_fill">FILL</string>
+    <string name="resize_zoom">ZOOM</string>
+    <string name="tracks">Tracks</string>
+    <string name="audio_tracks">Audio</string>
+    <string name="subtitle_tracks">Subtitles</string>
+    <string name="subtitles_off">Off</string>
+    <string name="no_tracks_available">No alternative tracks available</string>
+    <string name="close">Close</string>
+    <string name="enter_pip">Picture-in-Picture</string>
+    <string name="pip_short">PiP</string>
     <string name="stream_unavailable_message">Stream could not be played</string>
     <string name="server_returned_http">Server returned HTTP %1$d. The stream is unavailable.</string>
 

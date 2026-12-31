@@ -1,5 +1,7 @@
 package com.pcarmo.iptvplayer.viewmodel
 
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -57,5 +59,13 @@ class VideoPlayerViewModelTest {
 
         state.onPlaybackReady()
         assertTrue(state.consumeHlsSequenceReset())
+    }
+
+    @OptIn(UnstableApi::class)
+    @Test
+    fun resizeModeCyclesThroughFitFillZoom() {
+        assertEquals(ResizeModeOption.FILL, ResizeModeOption.FIT.next())
+        assertEquals(ResizeModeOption.ZOOM, ResizeModeOption.FILL.next())
+        assertEquals(ResizeModeOption.FIT, ResizeModeOption.ZOOM.next())
     }
 }

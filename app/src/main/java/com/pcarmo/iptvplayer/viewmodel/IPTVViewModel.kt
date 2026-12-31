@@ -1,6 +1,8 @@
 package com.pcarmo.iptvplayer.viewmodel
 
 import android.app.Application
+import android.content.Context
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pcarmo.iptvplayer.R
@@ -18,6 +20,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
 
 data class IPTVUiState(
     val channels: List<Channel> = emptyList(),
@@ -39,11 +47,13 @@ data class IPTVUiState(
     val channelListFirstVisibleIndex: Int? = null,
     val channelListFirstVisibleScrollOffset: Int? = null,
     val orientationBeforeStream: Int? = null,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
 )
 
 enum class Screen {
     ChannelList,
     VideoPlayer,
+    Settings,
     SavedPlaylists,
 }
 
@@ -51,12 +61,18 @@ class IPTVViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
     private val repository = IPTVRepository(application)
+    private val settingsPrefs = application.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
     private var filterJob: Job? = null
     private var syncJob: Job? = null
     private var favoritesJob: Job? = null
     private var recentJob: Job? = null
 
-    private val _uiState = MutableStateFlow(IPTVUiState())
+    private val _uiState =
+        MutableStateFlow(
+            IPTVUiState(
+                themeMode = loadSavedThemeMode(),
+            ),
+        )
     val uiState: StateFlow<IPTVUiState> = _uiState.asStateFlow()
 
     init {
@@ -95,12 +111,30 @@ class IPTVViewModel(
         }
     }
 
+    fun navigateToSettings() {
+        _uiState.value =
+            _uiState.value.copy(
+                currentScreen = Screen.Settings,
+                error = null,
+            )
+    }
+
     fun navigateToSavedPlaylists() {
         _uiState.value =
             _uiState.value.copy(
                 currentScreen = Screen.SavedPlaylists,
                 error = null,
             )
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        settingsPrefs.edit { putString(KEY_THEME_MODE, mode.name) }
+        _uiState.value = _uiState.value.copy(themeMode = mode)
+    }
+
+    private fun loadSavedThemeMode(): ThemeMode {
+        val raw = settingsPrefs.getString(KEY_THEME_MODE, null) ?: return ThemeMode.SYSTEM
+        return runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.SYSTEM)
     }
 
     fun addM3UPlaylist(
@@ -455,5 +489,7 @@ class IPTVViewModel(
     companion object {
         const val CATEGORY_FAVORITES = "__FAVORITES__"
         const val CATEGORY_RECENT = "__RECENT__"
+        private const val SETTINGS_PREFS = "app_settings"
+        private const val KEY_THEME_MODE = "theme_mode"
     }
 }

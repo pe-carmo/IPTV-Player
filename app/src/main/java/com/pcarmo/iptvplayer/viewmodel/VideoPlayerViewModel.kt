@@ -5,10 +5,14 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -16,13 +20,45 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.util.EventLogger
+import androidx.media3.ui.AspectRatioFrameLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+
+@UnstableApi
+enum class ResizeModeOption(
+    val playerResizeMode: Int,
+) {
+    FIT(AspectRatioFrameLayout.RESIZE_MODE_FIT),
+    FILL(AspectRatioFrameLayout.RESIZE_MODE_FILL),
+    ZOOM(AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
+    ;
+
+    fun next(): ResizeModeOption =
+        when (this) {
+            FIT -> FILL
+            FILL -> ZOOM
+            ZOOM -> FIT
+        }
+}
+
+data class TrackOption(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val isSelected: Boolean,
+)
+
+data class AvailableTracks(
+    val audioTracks: List<TrackOption> = emptyList(),
+    val subtitleTracks: List<TrackOption> = emptyList(),
+    val isSubtitlesDisabled: Boolean = true,
+)
 
 sealed class PlaybackError {
     data class HttpError(
@@ -81,6 +117,12 @@ class VideoPlayerViewModel(
     private val _playbackError = MutableStateFlow<PlaybackError?>(null)
     val playbackError: StateFlow<PlaybackError?> = _playbackError.asStateFlow()
 
+    private val _resizeMode = MutableStateFlow(ResizeModeOption.FIT)
+    val resizeMode: StateFlow<ResizeModeOption> = _resizeMode.asStateFlow()
+
+    private val _availableTracks = MutableStateFlow(AvailableTracks())
+    val availableTracks: StateFlow<AvailableTracks> = _availableTracks.asStateFlow()
+
     val exoPlayer: ExoPlayer
     private val okHttpClient: OkHttpClient
 
@@ -100,6 +142,10 @@ class VideoPlayerViewModel(
                 if (isPlaying) {
                     _playbackError.value = null
                 }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                _availableTracks.value = extractAvailableTracks(tracks)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -192,6 +238,123 @@ class VideoPlayerViewModel(
             current = current.cause
         }
         return null
+    }
+
+    fun cycleResizeMode(): ResizeModeOption {
+        val next = _resizeMode.value.next()
+        _resizeMode.value = next
+        return next
+    }
+
+    fun selectAudioTrack(option: TrackOption) {
+        val groups = exoPlayer.currentTracks.groups
+        val group = groups.getOrNull(option.groupIndex) ?: return
+        exoPlayer.trackSelectionParameters =
+            exoPlayer.trackSelectionParameters
+                .buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                .addOverride(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
+                .build()
+    }
+
+    fun selectSubtitleTrack(option: TrackOption?) {
+        val builder =
+            exoPlayer.trackSelectionParameters
+                .buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+
+        if (option == null) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val group = exoPlayer.currentTracks.groups.getOrNull(option.groupIndex) ?: return
+            builder
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .addOverride(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
+        }
+        exoPlayer.trackSelectionParameters = builder.build()
+    }
+
+    private fun extractAvailableTracks(tracks: Tracks): AvailableTracks {
+        val audio = mutableListOf<TrackOption>()
+        val subtitles = mutableListOf<TrackOption>()
+
+        tracks.groups.forEachIndexed { groupIndex, group ->
+            if (!group.isSupported) return@forEachIndexed
+            when (group.type) {
+                C.TRACK_TYPE_AUDIO -> {
+                    for (trackIndex in 0 until group.length) {
+                        if (!group.isTrackSupported(trackIndex)) continue
+                        val format = group.getTrackFormat(trackIndex)
+                        audio.add(
+                            TrackOption(
+                                groupIndex = groupIndex,
+                                trackIndex = trackIndex,
+                                label = buildTrackLabel(format, fallbackPrefix = "Audio", index = audio.size + 1),
+                                isSelected = group.isTrackSelected(trackIndex),
+                            ),
+                        )
+                    }
+                }
+                C.TRACK_TYPE_TEXT -> {
+                    for (trackIndex in 0 until group.length) {
+                        if (!group.isTrackSupported(trackIndex)) continue
+                        val format = group.getTrackFormat(trackIndex)
+                        subtitles.add(
+                            TrackOption(
+                                groupIndex = groupIndex,
+                                trackIndex = trackIndex,
+                                label = buildTrackLabel(format, fallbackPrefix = "Subtitle", index = subtitles.size + 1),
+                                isSelected = group.isTrackSelected(trackIndex),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        val subtitlesDisabled =
+            exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) ||
+                subtitles.none { it.isSelected }
+
+        return AvailableTracks(
+            audioTracks = audio,
+            subtitleTracks = subtitles,
+            isSubtitlesDisabled = subtitlesDisabled,
+        )
+    }
+
+    private fun buildTrackLabel(
+        format: Format,
+        fallbackPrefix: String,
+        index: Int,
+    ): String {
+        val langName =
+            format.language
+                ?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
+                ?.let { tag ->
+                    Locale
+                        .forLanguageTag(tag)
+                        .displayLanguage
+                        .takeIf { it.isNotBlank() }
+                        ?.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+                        ?: tag.uppercase(Locale.getDefault())
+                }
+        val label = format.label?.takeIf { it.isNotBlank() }
+        val channels =
+            when (format.channelCount) {
+                2 -> "Stereo"
+                6 -> "5.1"
+                8 -> "7.1"
+                else -> null
+            }
+
+        val parts =
+            listOfNotNull(
+                langName,
+                label?.takeIf { !it.equals(langName, ignoreCase = true) },
+                channels,
+            )
+        return if (parts.isNotEmpty()) parts.joinToString(" • ") else "$fallbackPrefix $index"
     }
 
     fun setUrl(url: String) {

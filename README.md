@@ -10,11 +10,12 @@ A simple Android IPTV app to stream live TV channels.
 - **Cached channel logos** via Coil (memory + disk cache)
 
 ## Future Enhancements
-- Favorites and recently watched channels
-- Player UX polish (aspect ratio toggle, channel zapping, audio/subtitle track picker, PiP)
-- VOD & Series support
-- EPG (Electronic Program Guide) support
-- Casting & Android TV support
+- [x] Favorites and recently watched channels
+- [x] Player UX polish (aspect ratio toggle, channel zapping, audio/subtitle track picker, PiP)
+- [ ] VOD & Series support
+- [ ] EPG (Electronic Program Guide) support
+- [x] Android TV / Chromecast D-pad remote support
+- [ ] Google Cast support
 
 ## Tech Stack
 - Kotlin 2.0 + Coroutines & Flow

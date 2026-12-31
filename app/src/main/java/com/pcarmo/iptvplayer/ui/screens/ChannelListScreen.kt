@@ -1,6 +1,7 @@
 package com.pcarmo.iptvplayer.ui.screens
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -12,16 +13,19 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,12 +41,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -75,9 +82,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,11 +116,40 @@ fun ChannelListScreen(
     onSearchQueryChange: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
     onToggleFavorite: (Channel) -> Unit = {},
+    onShowSettings: () -> Unit = {},
     onShowSavedPlaylists: () -> Unit = {},
     onRefreshPlaylist: () -> Unit = {},
     onBackToCategories: () -> Unit = {},
 ) {
     var categorySearchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchFocused by remember { mutableStateOf(false) }
+
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    var wasImeVisible by remember { mutableStateOf(false) }
+
+    fun clearSearchFocus() {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
+
+    fun dismissSearchIfFocused() {
+        if (isSearchFocused) {
+            clearSearchFocus()
+        }
+    }
+
+    LaunchedEffect(isImeVisible) {
+        if (wasImeVisible && !isImeVisible && isSearchFocused) {
+            focusManager.clearFocus()
+        }
+        wasImeVisible = isImeVisible
+    }
+
+    BackHandler(enabled = isSearchFocused) {
+        clearSearchFocus()
+    }
 
     val topbarConfig = LocalConfiguration.current
     val isLandscape = topbarConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -124,6 +166,10 @@ fun ChannelListScreen(
     }
 
     Scaffold(
+        modifier =
+            Modifier.pointerInput(Unit) {
+                detectTapGestures(onTap = { clearSearchFocus() })
+            },
         topBar = {
             Box(
                 modifier =
@@ -189,18 +235,27 @@ fun ChannelListScreen(
                                         null
                                     },
                                 textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                modifier = Modifier.fillMaxWidth().height(searchInputHeight),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(searchInputHeight)
+                                        .onFocusChanged { isSearchFocused = it.isFocused },
                                 singleLine = true,
                                 maxLines = 1,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { clearSearchFocus() }),
                             )
                         }
                     }
 
                     Box(modifier = Modifier.fillMaxHeight().padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) {
-                        if (uiState.channels.isNotEmpty() || uiState.error != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                            if (uiState.channels.isNotEmpty() || uiState.error != null) {
                                 IconButton(
-                                    onClick = onRefreshPlaylist,
+                                    onClick = {
+                                        dismissSearchIfFocused()
+                                        onRefreshPlaylist()
+                                    },
                                     enabled = !uiState.isLoading,
                                     modifier = Modifier.tvFocusBorder(shape = CircleShape),
                                 ) {
@@ -215,20 +270,29 @@ fun ChannelListScreen(
                                             },
                                     )
                                 }
-                                TextButton(
-                                    onClick = onShowSavedPlaylists,
-                                    modifier =
-                                        Modifier
-                                            .height(36.dp)
-                                            .padding(end = 4.dp)
-                                            .tvFocusBorder(shape = RoundedCornerShape(8.dp)),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                ) {
-                                    Text(
-                                        stringResource(id = R.string.playlists),
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    dismissSearchIfFocused()
+                                    onShowSettings()
+                                },
+                                modifier =
+                                    Modifier
+                                        .height(36.dp)
+                                        .padding(end = 4.dp)
+                                        .tvFocusBorder(shape = RoundedCornerShape(8.dp)),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    stringResource(id = R.string.settings),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                     }
@@ -357,7 +421,10 @@ fun ChannelListScreen(
                                                                     onCategorySelect(IPTVViewModel.CATEGORY_FAVORITES)
                                                                 }
                                                             },
-                                                        ).clickable { onCategorySelect(IPTVViewModel.CATEGORY_FAVORITES) },
+                                                        ).clickable {
+                                                            dismissSearchIfFocused()
+                                                            onCategorySelect(IPTVViewModel.CATEGORY_FAVORITES)
+                                                        },
                                                 shape = RoundedCornerShape(10.dp),
                                                 color =
                                                     if (isSelected) {
@@ -415,7 +482,10 @@ fun ChannelListScreen(
                                                                     onCategorySelect(IPTVViewModel.CATEGORY_RECENT)
                                                                 }
                                                             },
-                                                        ).clickable { onCategorySelect(IPTVViewModel.CATEGORY_RECENT) },
+                                                        ).clickable {
+                                                            dismissSearchIfFocused()
+                                                            onCategorySelect(IPTVViewModel.CATEGORY_RECENT)
+                                                        },
                                                 shape = RoundedCornerShape(10.dp),
                                                 color =
                                                     if (isSelected) {
@@ -490,6 +560,7 @@ fun ChannelListScreen(
                                                                 }
                                                             },
                                                         ).clickable {
+                                                            dismissSearchIfFocused()
                                                             if (isSearching) {
                                                                 categorySearchQuery = ""
                                                             }
@@ -561,6 +632,7 @@ fun ChannelListScreen(
                                                 ChannelItem(
                                                     channel = channel,
                                                     onChannelClick = {
+                                                        dismissSearchIfFocused()
                                                         onSaveScroll(
                                                             channelListState.firstVisibleItemIndex,
                                                             channelListState.firstVisibleItemScrollOffset,
@@ -619,9 +691,16 @@ fun ChannelListScreen(
                                 null
                             },
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp).height(58.dp),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                                .height(58.dp)
+                                .onFocusChanged { isSearchFocused = it.isFocused },
                         singleLine = true,
                         maxLines = 1,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { clearSearchFocus() }),
                     )
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -815,6 +894,7 @@ fun ChannelListScreen(
                                         ChannelItem(
                                             channel = channel,
                                             onChannelClick = {
+                                                dismissSearchIfFocused()
                                                 onSaveScroll(
                                                     gridState.firstVisibleItemIndex,
                                                     gridState.firstVisibleItemScrollOffset,
@@ -867,9 +947,15 @@ fun ChannelListScreen(
                                     null
                                 },
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            modifier = Modifier.fillMaxWidth().height(58.dp),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(58.dp)
+                                    .onFocusChanged { isSearchFocused = it.isFocused },
                             singleLine = true,
                             maxLines = 1,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { clearSearchFocus() }),
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -964,6 +1050,7 @@ fun ChannelListScreen(
                                         ChannelItem(
                                             channel = channel,
                                             onChannelClick = {
+                                                dismissSearchIfFocused()
                                                 onSaveScroll(
                                                     listState.firstVisibleItemIndex,
                                                     listState.firstVisibleItemScrollOffset,

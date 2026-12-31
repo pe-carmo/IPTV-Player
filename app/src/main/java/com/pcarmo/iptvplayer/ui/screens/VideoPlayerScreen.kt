@@ -2,6 +2,7 @@ package com.pcarmo.iptvplayer.ui.screens
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
@@ -16,29 +17,39 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,7 +87,10 @@ import androidx.media3.ui.PlayerView
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
+import com.pcarmo.iptvplayer.viewmodel.AvailableTracks
 import com.pcarmo.iptvplayer.viewmodel.PlaybackError
+import com.pcarmo.iptvplayer.viewmodel.ResizeModeOption
+import com.pcarmo.iptvplayer.viewmodel.TrackOption
 import com.pcarmo.iptvplayer.viewmodel.VideoPlayerViewModel
 import kotlinx.coroutines.delay
 
@@ -86,12 +100,18 @@ fun VideoPlayerScreen(
     channel: Channel,
     onBackClick: () -> Unit,
     orientationBeforeStream: Int? = null,
+    isInPipMode: Boolean = false,
     onToggleFavorite: () -> Unit = {},
     onPreviousChannel: () -> Unit = {},
     onNextChannel: () -> Unit = {},
+    onEnterPip: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val supportsPip =
+        remember(context) {
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        }
 
     DisposableEffect(activity) {
         val window = activity?.window
@@ -112,8 +132,11 @@ fun VideoPlayerScreen(
     val vm: VideoPlayerViewModel = viewModel()
     val exoPlayer = vm.exoPlayer
     val playbackError by vm.playbackError.collectAsState()
+    val resizeMode by vm.resizeMode.collectAsState()
+    val availableTracks by vm.availableTracks.collectAsState()
 
     var controlsVisible by remember { mutableStateOf(true) }
+    var showTracksDialog by remember { mutableStateOf(false) }
     var rotationLocked by remember { mutableStateOf(false) }
     var interactionNonce by remember { mutableIntStateOf(0) }
 
@@ -188,15 +211,21 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, interactionNonce, playbackError) {
-        if (controlsVisible && playbackError == null) {
+    LaunchedEffect(controlsVisible, interactionNonce, playbackError, showTracksDialog, isInPipMode) {
+        if (isInPipMode) {
+            controlsVisible = false
+            showTracksDialog = false
+            return@LaunchedEffect
+        }
+        if (controlsVisible && playbackError == null && !showTracksDialog) {
             delay(5_000L)
             controlsVisible = false
             runCatching { rootFocusRequester.requestFocus() }
         }
     }
 
-    LaunchedEffect(controlsVisible, playbackError) {
+    LaunchedEffect(controlsVisible, playbackError, showTracksDialog, isInPipMode) {
+        if (isInPipMode || showTracksDialog) return@LaunchedEffect
         when {
             playbackError != null -> runCatching { retryButtonFocusRequester.requestFocus() }
             controlsVisible -> runCatching { primaryControlFocusRequester.requestFocus() }
@@ -283,6 +312,7 @@ fun VideoPlayerScreen(
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     useController = false
+                    this.resizeMode = resizeMode.playerResizeMode
                     isFocusable = false
                     isFocusableInTouchMode = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -292,10 +322,11 @@ fun VideoPlayerScreen(
             update = { view ->
                 view.player = exoPlayer
                 view.useController = false
+                view.resizeMode = resizeMode.playerResizeMode
             },
         )
 
-        if (controlsVisible) {
+        if (controlsVisible && !isInPipMode) {
             Card(
                 modifier =
                     Modifier
@@ -461,6 +492,62 @@ fun VideoPlayerScreen(
                         )
                     }
 
+                    val resizeLabel =
+                        when (resizeMode) {
+                            ResizeModeOption.FIT -> stringResource(id = R.string.resize_fit)
+                            ResizeModeOption.FILL -> stringResource(id = R.string.resize_fill)
+                            ResizeModeOption.ZOOM -> stringResource(id = R.string.resize_zoom)
+                        }
+                    TextButton(
+                        onClick = {
+                            interactionNonce++
+                            vm.cycleResizeMode()
+                        },
+                        modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(8.dp), focusedColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = resizeLabel,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    TextButton(
+                        onClick = {
+                            interactionNonce++
+                            showTracksDialog = true
+                        },
+                        modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(8.dp), focusedColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.tracks),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    if (supportsPip) {
+                        TextButton(
+                            onClick = {
+                                controlsVisible = false
+                                onEnterPip()
+                            },
+                            modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(8.dp), focusedColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.pip_short),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.width(8.dp))
 
                     Column {
@@ -538,6 +625,140 @@ fun VideoPlayerScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (showTracksDialog && !isInPipMode) {
+            TrackSelectionDialog(
+                availableTracks = availableTracks,
+                onSelectAudio = { option -> vm.selectAudioTrack(option) },
+                onSelectSubtitle = { option -> vm.selectSubtitleTrack(option) },
+                onDismiss = {
+                    showTracksDialog = false
+                    interactionNonce++
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackSelectionDialog(
+    availableTracks: AvailableTracks,
+    onSelectAudio: (TrackOption) -> Unit,
+    onSelectSubtitle: (TrackOption?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val hasAnyTracks = availableTracks.audioTracks.isNotEmpty() || availableTracks.subtitleTracks.isNotEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(id = R.string.tracks)) },
+        text = {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!hasAnyTracks) {
+                    Text(
+                        text = stringResource(id = R.string.no_tracks_available),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    if (availableTracks.audioTracks.isNotEmpty()) {
+                        Text(
+                            text = stringResource(id = R.string.audio_tracks),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        availableTracks.audioTracks.forEach { option ->
+                            TrackOptionRow(
+                                label = option.label,
+                                selected = option.isSelected,
+                                onClick = { onSelectAudio(option) },
+                            )
+                        }
+                    }
+
+                    if (availableTracks.audioTracks.isNotEmpty() && availableTracks.subtitleTracks.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    }
+
+                    if (availableTracks.subtitleTracks.isNotEmpty()) {
+                        Text(
+                            text = stringResource(id = R.string.subtitle_tracks),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        TrackOptionRow(
+                            label = stringResource(id = R.string.subtitles_off),
+                            selected = availableTracks.isSubtitlesDisabled,
+                            onClick = { onSelectSubtitle(null) },
+                        )
+                        availableTracks.subtitleTracks.forEach { option ->
+                            TrackOptionRow(
+                                label = option.label,
+                                selected = !availableTracks.isSubtitlesDisabled && option.isSelected,
+                                onClick = { onSelectSubtitle(option) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(8.dp)),
+            ) {
+                Text(stringResource(id = R.string.close))
+            }
+        },
+    )
+}
+
+@Composable
+private fun TrackOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .tvFocusBorder(shape = RoundedCornerShape(8.dp))
+                .clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color =
+            if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
