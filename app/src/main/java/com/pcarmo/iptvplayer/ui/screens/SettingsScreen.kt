@@ -23,9 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -37,16 +39,23 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pcarmo.iptvplayer.BuildConfig
 import com.pcarmo.iptvplayer.R
+import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
+import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
 import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
 import com.pcarmo.iptvplayer.viewmodel.ThemeMode
+import com.pcarmo.iptvplayer.viewmodel.UpdateUiState
 
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
     savedPlaylistsCount: Int,
+    updateState: UpdateUiState = UpdateUiState(),
     onThemeModeChange: (ThemeMode) -> Unit,
     onOpenPlaylists: () -> Unit,
+    onCheckForUpdates: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -197,6 +206,115 @@ fun SettingsScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+            Text(
+                text = stringResource(id = R.string.app_updates),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text =
+                            stringResource(
+                                id = R.string.current_version,
+                                BuildConfig.VERSION_NAME,
+                            ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+
+                    when {
+                        updateState.isDownloading -> {
+                            val pct = (updateState.downloadProgress * 100).toInt()
+                            Text(
+                                text = stringResource(id = R.string.downloading_update, pct),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            LinearProgressIndicator(
+                                progress = { updateState.downloadProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        updateState.isChecking -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text(
+                                    text = stringResource(id = R.string.checking_for_updates),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                                )
+                            }
+                        }
+                        updateState.statusMessage != null -> {
+                            Text(
+                                text = updateState.statusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        updateState.errorMessage != null -> {
+                            Text(
+                                text = updateState.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        updateState.availableUpdate != null -> {
+                            Text(
+                                text =
+                                    stringResource(
+                                        id = R.string.update_available_short,
+                                        updateState.availableUpdate.versionName,
+                                    ),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        updateState.isUpToDate -> {
+                            Text(
+                                text = stringResource(id = R.string.up_to_date),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppSecondaryButton(
+                            text = stringResource(id = R.string.check_for_updates),
+                            enabled = !updateState.isChecking && !updateState.isDownloading,
+                            onClick = onCheckForUpdates,
+                        )
+                        if (updateState.availableUpdate != null) {
+                            AppPrimaryButton(
+                                text = stringResource(id = R.string.update_now),
+                                enabled = !updateState.isDownloading,
+                                onClick = onInstallUpdate,
+                            )
                         }
                     }
                 }

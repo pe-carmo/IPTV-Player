@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pcarmo.iptvplayer.BuildConfig
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.data.local.PlaylistEntity
 import com.pcarmo.iptvplayer.model.Channel
@@ -12,6 +13,9 @@ import com.pcarmo.iptvplayer.model.ChannelEpg
 import com.pcarmo.iptvplayer.model.PlaylistConfig
 import com.pcarmo.iptvplayer.model.SeriesEpisode
 import com.pcarmo.iptvplayer.repository.IPTVRepository
+import com.pcarmo.iptvplayer.update.AppUpdateInfo
+import com.pcarmo.iptvplayer.update.UpdateCheckResult
+import com.pcarmo.iptvplayer.update.UpdateChecker
 import com.pcarmo.iptvplayer.util.FuzzySearch
 import com.pcarmo.iptvplayer.util.UrlUtils
 import kotlinx.coroutines.CancellationException
@@ -80,6 +84,17 @@ enum class Screen {
     SavedPlaylists,
 }
 
+data class UpdateUiState(
+    val availableUpdate: AppUpdateInfo? = null,
+    val showUpdateDialog: Boolean = false,
+    val isChecking: Boolean = false,
+    val isDownloading: Boolean = false,
+    val downloadProgress: Float = 0f,
+    val isUpToDate: Boolean = false,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+)
+
 class IPTVViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
@@ -105,6 +120,14 @@ class IPTVViewModel(
 
     private val _epgByChannelId = MutableStateFlow<Map<String, ChannelEpg>>(emptyMap())
     val epgByChannelId: StateFlow<Map<String, ChannelEpg>> = _epgByChannelId.asStateFlow()
+
+    private val _updateState = MutableStateFlow(UpdateUiState())
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+    private var updateJob: Job? = null
+    private var downloadJob: Job? = null
+    private var cachedApkFile: java.io.File? = null
+    private var cachedApkVersionCode: Int? = null
 
     init {
         viewModelScope.launch {
@@ -146,6 +169,8 @@ class IPTVViewModel(
                     )
             }
         }
+
+        checkForUpdates(manual = false)
     }
 
     fun navigateToHome() {
@@ -877,10 +902,131 @@ class IPTVViewModel(
         }
     }
 
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_updateState.value.isChecking || _updateState.value.isDownloading) return
+        updateJob?.cancel()
+        updateJob =
+            viewModelScope.launch {
+                _updateState.value =
+                    _updateState.value.copy(
+                        isChecking = true,
+                        isUpToDate = false,
+                        statusMessage = null,
+                        errorMessage = null,
+                    )
+                val result =
+                    UpdateChecker.checkForUpdate(
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        currentVersionName = BuildConfig.VERSION_NAME,
+                    )
+                when (result) {
+                    is UpdateCheckResult.Available -> {
+                        val dismissedCode = settingsPrefs.getInt(KEY_DISMISSED_UPDATE_CODE, -1)
+                        val shouldPrompt = manual || result.info.versionCode != dismissedCode
+                        _updateState.value =
+                            _updateState.value.copy(
+                                isChecking = false,
+                                availableUpdate = result.info,
+                                showUpdateDialog = shouldPrompt,
+                                isUpToDate = false,
+                                errorMessage = null,
+                            )
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        _updateState.value =
+                            _updateState.value.copy(
+                                isChecking = false,
+                                availableUpdate = null,
+                                showUpdateDialog = false,
+                                isUpToDate = true,
+                                errorMessage = null,
+                            )
+                    }
+                    is UpdateCheckResult.Error -> {
+                        _updateState.value =
+                            _updateState.value.copy(
+                                isChecking = false,
+                                errorMessage =
+                                    if (manual) {
+                                        getApplication<Application>().getString(R.string.update_check_failed)
+                                    } else {
+                                        null
+                                    },
+                            )
+                    }
+                }
+            }
+    }
+
+    fun dismissUpdateDialog() {
+        _updateState.value = _updateState.value.copy(showUpdateDialog = false)
+    }
+
+    fun ignoreCurrentUpdate() {
+        val code = _updateState.value.availableUpdate?.versionCode
+        if (code != null) {
+            settingsPrefs.edit { putInt(KEY_DISMISSED_UPDATE_CODE, code) }
+        }
+        _updateState.value = _updateState.value.copy(showUpdateDialog = false)
+    }
+
+    fun startUpdateInstall() {
+        val info = _updateState.value.availableUpdate ?: return
+        if (_updateState.value.isDownloading) return
+
+        val app = getApplication<Application>()
+        val existingFile = cachedApkFile
+        if (cachedApkVersionCode == info.versionCode && existingFile != null && existingFile.exists()) {
+            val started = UpdateChecker.installApk(app, existingFile)
+            _updateState.value =
+                _updateState.value.copy(
+                    statusMessage =
+                        if (started) null else app.getString(R.string.install_permission_needed),
+                )
+            return
+        }
+
+        downloadJob?.cancel()
+        downloadJob =
+            viewModelScope.launch {
+                _updateState.value =
+                    _updateState.value.copy(
+                        isDownloading = true,
+                        downloadProgress = 0f,
+                        statusMessage = null,
+                        errorMessage = null,
+                    )
+                try {
+                    val file =
+                        UpdateChecker.downloadApk(app, info.downloadUrl) { progress ->
+                            _updateState.value = _updateState.value.copy(downloadProgress = progress)
+                        }
+                    cachedApkFile = file
+                    cachedApkVersionCode = info.versionCode
+                    val started = UpdateChecker.installApk(app, file)
+                    _updateState.value =
+                        _updateState.value.copy(
+                            isDownloading = false,
+                            downloadProgress = 1f,
+                            statusMessage =
+                                if (started) null else app.getString(R.string.install_permission_needed),
+                        )
+                } catch (_: Exception) {
+                    _updateState.value =
+                        _updateState.value.copy(
+                            isDownloading = false,
+                            downloadProgress = 0f,
+                            errorMessage = app.getString(R.string.update_download_failed),
+                        )
+                }
+            }
+    }
+
     companion object {
         const val CATEGORY_FAVORITES = "__FAVORITES__"
         const val CATEGORY_RECENT = "__RECENT__"
         private const val SETTINGS_PREFS = "app_settings"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_DISMISSED_UPDATE_CODE = "dismissed_update_code"
     }
 }

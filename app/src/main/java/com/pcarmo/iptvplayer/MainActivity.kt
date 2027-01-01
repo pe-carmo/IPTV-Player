@@ -13,12 +13,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
@@ -33,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -41,6 +49,7 @@ import androidx.media3.common.util.UnstableApi
 import com.pcarmo.iptvplayer.cast.CastManager
 import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
 import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
+import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
 import com.pcarmo.iptvplayer.ui.screens.ChannelListScreen
 import com.pcarmo.iptvplayer.ui.screens.HomeScreen
 import com.pcarmo.iptvplayer.ui.screens.SavedPlaylistsScreen
@@ -127,6 +136,7 @@ fun IptvApp(
     val viewModel: IPTVViewModel = viewModel()
     val uiState by viewModel.uiState.collectAsState()
     val epgByChannelId by viewModel.epgByChannelId.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
 
     val darkTheme =
         when (uiState.themeMode) {
@@ -221,8 +231,11 @@ fun IptvApp(
                         SettingsScreen(
                             themeMode = uiState.themeMode,
                             savedPlaylistsCount = uiState.savedPlaylists.size,
+                            updateState = updateState,
                             onThemeModeChange = { mode -> viewModel.setThemeMode(mode) },
                             onOpenPlaylists = { viewModel.navigateToSavedPlaylists(returnTo = Screen.Settings) },
+                            onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                            onInstallUpdate = { viewModel.startUpdateInstall() },
                             onBack = { viewModel.navigateToHome() },
                         )
                     }
@@ -290,6 +303,78 @@ fun IptvApp(
                         },
                         title = { Text(stringResource(id = R.string.exit_app_title)) },
                         text = { Text(stringResource(id = R.string.exit_app_message)) },
+                    )
+                }
+
+                val pendingUpdate = updateState.availableUpdate
+                if (updateState.showUpdateDialog && pendingUpdate != null) {
+                    AlertDialog(
+                        onDismissRequest = {
+                            if (!updateState.isDownloading) {
+                                viewModel.dismissUpdateDialog()
+                            }
+                        },
+                        title = { Text(stringResource(id = R.string.update_available_title)) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text =
+                                        stringResource(
+                                            id = R.string.update_available_message,
+                                            pendingUpdate.versionName,
+                                        ),
+                                )
+                                if (updateState.isDownloading) {
+                                    val pct = (updateState.downloadProgress * 100).toInt()
+                                    Text(
+                                        text = stringResource(id = R.string.downloading_update, pct),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { updateState.downloadProgress },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                updateState.statusMessage?.let { msg ->
+                                    Text(
+                                        text = msg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                updateState.errorMessage?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AppSecondaryButton(
+                                        text = stringResource(id = R.string.later),
+                                        enabled = !updateState.isDownloading,
+                                        onClick = { viewModel.dismissUpdateDialog() },
+                                    )
+                                    AppPrimaryButton(
+                                        text = stringResource(id = R.string.update_now),
+                                        enabled = !updateState.isDownloading,
+                                        onClick = { viewModel.startUpdateInstall() },
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { viewModel.ignoreCurrentUpdate() },
+                                    enabled = !updateState.isDownloading,
+                                    modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(8.dp)),
+                                ) {
+                                    Text(text = stringResource(id = R.string.dont_remind_again))
+                                }
+                            }
+                        },
                     )
                 }
             }

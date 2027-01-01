@@ -127,4 +127,20 @@
     <string name="expires_today">Expires today (%1$s)</string>
     <string name="expired_on">Expired on %1$s</string>
     <string name="expires_unlimited">Expires: Unlimited</string>
+
+    <string name="app_updates">App Updates</string>
+    <string name="current_version">Version %1$s</string>
+    <string name="check_for_updates">Check for Updates</string>
+    <string name="checking_for_updates">Checking for updates…</string>
+    <string name="up_to_date">You are on the latest version</string>
+    <string name="update_available_title">Update Available</string>
+    <string name="update_available_message">A newer version (v%1$s) is available. Would you like to download and install it now?</string>
+    <string name="update_available_short">Update available: v%1$s</string>
+    <string name="update_now">Update</string>
+    <string name="later">Later</string>
+    <string name="dont_remind_again">Don\'t remind me again</string>
+    <string name="downloading_update">Downloading update… %1$d%%</string>
+    <string name="install_permission_needed">Allow installing updates from this app in Settings, then tap Update again.</string>
+    <string name="update_check_failed">Could not check for updates</string>
+    <string name="update_download_failed">Failed to download update</string>
 </resources>

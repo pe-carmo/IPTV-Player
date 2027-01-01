@@ -27,6 +27,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Compute release version
+        id: version
+        run: |
+          CODE=$((100 + GITHUB_RUN_NUMBER))
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            NAME="${GITHUB_REF_NAME#v}"
+          else
+            NAME="1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
       - name: Run ktlint and unit tests
         run: |
           chmod +x gradlew
@@ -50,6 +62,8 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           ./gradlew assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/iptv-player.apk"
@@ -67,11 +81,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'Latest Release' }}
+          name: v${{ steps.version.outputs.name }}
           body: |
-            Automated signed release build from `${{ github.sha }}`.
+            Automated signed release build `v${{ steps.version.outputs.name }}` (build `${{ steps.version.outputs.code }}`) from `${{ github.sha }}`.
 
-            **Install:** Download `iptv-player.apk` below and install on Android phone or Android TV / Chromecast.
+            **Install:** Download `iptv-player.apk` below or update directly from the app.
+
+            <!-- versionCode:${{ steps.version.outputs.code }} -->
           prerelease: false
           make_latest: true
           files: ${{ runner.temp }}/iptv-player.apk
