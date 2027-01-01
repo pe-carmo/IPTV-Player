@@ -1,6 +1,18 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
+val appVersionName = "1.0.11"
+val appVersionCode: Int =
+    appVersionName
+        .split(".")
+        .map { it.toIntOrNull() ?: 0 }
+        .let { parts ->
+            val major = parts.getOrElse(0) { 0 }
+            val minor = parts.getOrElse(1) { 0 }
+            val patch = parts.getOrElse(2) { 0 }
+            major * 10_000 + minor * 100 + patch
+        }
+
 val keystoreProperties =
     Properties().apply {
         val file = rootProject.file("keystore.properties")
@@ -40,8 +52,8 @@ android {
         applicationId = "com.pcarmo.iptvplayer"
         minSdk = 26
         targetSdk = 36
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 4
-        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.3"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

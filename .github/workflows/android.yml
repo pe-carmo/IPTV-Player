@@ -3,7 +3,6 @@ name: Android CI & Release
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
     branches: [main]
 
@@ -27,63 +26,72 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compute release version
+      - name: Read app version from build.gradle.kts
         id: version
         run: |
-          CODE=$((100 + GITHUB_RUN_NUMBER))
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            NAME="${GITHUB_REF_NAME#v}"
-          else
-            NAME="1.0.${GITHUB_RUN_NUMBER}"
+          NAME=$(grep -E 'val appVersionName = "[0-9]+\.[0-9]+\.[0-9]+"' app/build.gradle.kts | sed -E 's/.*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/')
+          if [ -z "$NAME" ]; then
+            echo "Could not parse appVersionName from app/build.gradle.kts"
+            exit 1
           fi
-          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$NAME"
+          CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          TAG="v${NAME}"
+          SHOULD_RELEASE="false"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            if [ -z "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+              SHOULD_RELEASE="true"
+            fi
+          fi
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "should_release=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Version: $NAME (code=$CODE, tag=$TAG, should_release=$SHOULD_RELEASE)"
 
       - name: Run ktlint and unit tests
         run: |
           chmod +x gradlew
           ./gradlew ktlintCheck testDebugUnitTest
 
-      - name: Build debug APK (pull requests)
-        if: github.event_name == 'pull_request'
+      - name: Build debug APK (PRs and non-release pushes)
+        if: steps.version.outputs.should_release != 'true'
         run: ./gradlew assembleDebug
 
       - name: Decode release keystore
-        if: github.event_name == 'push'
+        if: steps.version.outputs.should_release == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
 
       - name: Build signed release APK
-        if: github.event_name == 'push'
+        if: steps.version.outputs.should_release == 'true'
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          VERSION_CODE: ${{ steps.version.outputs.code }}
-          VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           ./gradlew assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/iptv-player.apk"
 
       - name: Upload release APK artifact
-        if: github.event_name == 'push'
+        if: steps.version.outputs.should_release == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: iptv-player-release
+          name: iptv-player-${{ steps.version.outputs.tag }}
           path: ${{ runner.temp }}/iptv-player.apk
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: github.event_name == 'push'
+        if: steps.version.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.name }}
-          name: v${{ steps.version.outputs.name }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.tag }}
           body: |
-            Automated signed release build `v${{ steps.version.outputs.name }}` from `${{ github.sha }}`.
+            Signed release build `${{ steps.version.outputs.tag }}` from `${{ github.sha }}`.
 
             **Install:** Download `iptv-player.apk` below or update directly from the app.
 
