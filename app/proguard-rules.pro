@@ -78,3 +78,6 @@
 
 # --- Room (not heavily used here, but keep annotations/warnings quiet) ---
 -dontwarn androidx.room.**
+
+# --- Google Cast ---
+-keep class com.pcarmo.iptvplayer.cast.CastOptionsProvider { *; }

@@ -7,11 +7,11 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,6 +38,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
+import com.pcarmo.iptvplayer.cast.CastManager
 import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
 import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
 import com.pcarmo.iptvplayer.ui.screens.ChannelListScreen
@@ -50,13 +51,14 @@ import com.pcarmo.iptvplayer.viewmodel.IPTVViewModel
 import com.pcarmo.iptvplayer.viewmodel.Screen
 import com.pcarmo.iptvplayer.viewmodel.ThemeMode
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
     private var isInPipModeState by mutableStateOf(false)
     private var isVideoScreenActive: Boolean = false
 
     @UnstableApi
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CastManager.initialize(this)
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode =

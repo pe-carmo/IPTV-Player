@@ -7,7 +7,7 @@ A simple Android IPTV app to stream live TV channels.
 - **Multiple playlists** with local Room persistence and playback resume
 - **Favorites, Recently Watched, & Fuzzy Search** across categories and channels
 - **In-player controls** including Channels List overlay, aspect ratio toggle, audio/subtitle track picker, and Picture-in-Picture (PiP)
-- **Android TV / Chromecast D-pad remote** support
+- **Android TV / Chromecast D-pad remote** & **Google Cast** support
 
 ## Future Enhancements
 - [x] Favorites and recently watched channels
@@ -15,7 +15,7 @@ A simple Android IPTV app to stream live TV channels.
 - [x] VOD & Series support
 - [x] EPG (Electronic Program Guide) support
 - [x] Android TV / Chromecast D-pad remote support
-- [ ] Google Cast support
+- [x] Google Cast support
 
 ## Tech Stack
 - Kotlin 2.0 + Coroutines & Flow

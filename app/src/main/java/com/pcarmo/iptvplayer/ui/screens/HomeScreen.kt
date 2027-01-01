@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
 import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
+import com.pcarmo.iptvplayer.ui.components.CastRouteButton
 import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
 import com.pcarmo.iptvplayer.viewmodel.ContentTab
 import com.pcarmo.iptvplayer.viewmodel.IPTVUiState
@@ -127,6 +129,10 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    CastRouteButton(
+                        isDarkBackground = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+                    )
+
                     if (uiState.activePlaylistId != null || uiState.error != null) {
                         IconButton(
                             onClick = onRefreshPlaylist,

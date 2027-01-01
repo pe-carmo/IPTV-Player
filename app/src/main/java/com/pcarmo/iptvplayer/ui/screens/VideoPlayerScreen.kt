@@ -97,10 +97,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.pcarmo.iptvplayer.R
+import com.pcarmo.iptvplayer.cast.CastManager
 import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.model.ChannelEpg
 import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
 import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
+import com.pcarmo.iptvplayer.ui.components.CastRouteButton
 import com.pcarmo.iptvplayer.ui.components.PlayerChannelsOverlay
 import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
 import com.pcarmo.iptvplayer.viewmodel.AvailableTracks
@@ -175,6 +177,8 @@ fun VideoPlayerScreen(
     val isBuffering by vm.isBuffering.collectAsState()
     val resizeMode by vm.resizeMode.collectAsState()
     val availableTracks by vm.availableTracks.collectAsState()
+    val castState by CastManager.state.collectAsState()
+    var wasCasting by remember { mutableStateOf(false) }
 
     var controlsVisible by remember { mutableStateOf(true) }
     var showTracksDialog by remember { mutableStateOf(false) }
@@ -186,10 +190,31 @@ fun VideoPlayerScreen(
     val primaryControlFocusRequester = remember { FocusRequester() }
     val retryButtonFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(channel.url, initialPositionMs) {
-        vm.setUrl(channel.url, initialPositionMs)
-        controlsVisible = true
-        interactionNonce++
+    LaunchedEffect(channel.url, initialPositionMs, castState.isConnected) {
+        if (castState.isConnected) {
+            val resumePos =
+                if (!wasCasting && channel.contentType != Channel.CONTENT_LIVE && exoPlayer.currentPosition > 0L) {
+                    exoPlayer.currentPosition
+                } else {
+                    initialPositionMs
+                }
+            wasCasting = true
+            vm.stopPlayback(clear = false)
+            CastManager.loadChannel(channel, resumePos)
+            controlsVisible = true
+            interactionNonce++
+        } else {
+            val resumePos =
+                if (wasCasting && channel.contentType != Channel.CONTENT_LIVE) {
+                    CastManager.currentPositionMs().takeIf { it > 0L } ?: initialPositionMs
+                } else {
+                    initialPositionMs
+                }
+            wasCasting = false
+            vm.setUrl(channel.url, resumePos)
+            controlsVisible = true
+            interactionNonce++
+        }
     }
 
     LaunchedEffect(channel.url, channel.contentType) {
@@ -275,7 +300,9 @@ fun VideoPlayerScreen(
                     Lifecycle.Event.ON_START -> {
                         if (stoppedByLifecycle) {
                             stoppedByLifecycle = false
-                            vm.resumePlayback()
+                            if (!CastManager.state.value.isConnected) {
+                                vm.resumePlayback()
+                            }
                         }
                     }
                     else -> Unit
@@ -287,14 +314,30 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, interactionNonce, playbackError, showTracksDialog, showChannelDrawer, isInPipMode) {
+    LaunchedEffect(
+        controlsVisible,
+        interactionNonce,
+        playbackError,
+        showTracksDialog,
+        showChannelDrawer,
+        isInPipMode,
+        castState.isConnected,
+        castState.isConnecting,
+    ) {
         if (isInPipMode) {
             controlsVisible = false
             showTracksDialog = false
             showChannelDrawer = false
             return@LaunchedEffect
         }
-        if (controlsVisible && playbackError == null && !showTracksDialog && !showChannelDrawer) {
+        if (
+            controlsVisible &&
+            playbackError == null &&
+            !showTracksDialog &&
+            !showChannelDrawer &&
+            !castState.isConnected &&
+            !castState.isConnecting
+        ) {
             delay(5_000L)
             controlsVisible = false
             runCatching { rootFocusRequester.requestFocus() }
@@ -328,7 +371,9 @@ fun VideoPlayerScreen(
     }
 
     fun togglePlayPause() {
-        if (exoPlayer.isPlaying) {
+        if (castState.isConnected) {
+            CastManager.togglePlayPause()
+        } else if (exoPlayer.isPlaying) {
             exoPlayer.pause()
         } else {
             exoPlayer.play()
@@ -421,7 +466,7 @@ fun VideoPlayerScreen(
         )
 
         // Mobile-only left (brightness) & right (volume) vertical drag zones & edge sliders
-        if (!isTv && !isInPipMode && !showChannelDrawer && !showTracksDialog && playbackError == null) {
+        if (!isTv && !isInPipMode && !showChannelDrawer && !showTracksDialog && playbackError == null && !castState.isConnected) {
             Row(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier =
@@ -476,6 +521,72 @@ fun VideoPlayerScreen(
                             level = volumeLevel,
                             modifier = Modifier.padding(end = 12.dp),
                         )
+                    }
+                }
+            }
+        }
+
+        if ((castState.isConnected || castState.isConnecting) && !isInPipMode && !showChannelDrawer) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                ) {
+                    Text(
+                        text =
+                            if (castState.isConnecting) {
+                                stringResource(id = R.string.connecting_to_cast)
+                            } else {
+                                stringResource(
+                                    id = R.string.casting_to,
+                                    castState.deviceName ?: "Chromecast",
+                                )
+                            },
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = channel.name,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (castState.errorMessage != null) {
+                        Text(
+                            text = castState.errorMessage ?: "",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else if (castState.isConnecting || castState.isBuffering) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                    if (castState.isConnected) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (castState.errorMessage != null) {
+                                AppPrimaryButton(
+                                    text = stringResource(id = R.string.retry),
+                                    onClick = { CastManager.loadChannel(channel) },
+                                )
+                            }
+                            AppSecondaryButton(
+                                text = stringResource(id = R.string.stop_casting),
+                                onClick = { CastManager.stopCasting() },
+                            )
+                        }
                     }
                 }
             }
@@ -568,6 +679,11 @@ fun VideoPlayerScreen(
                             )
                         }
                     }
+
+                    CastRouteButton(
+                        isDarkBackground = true,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
 
                     IconButton(
                         onClick = {

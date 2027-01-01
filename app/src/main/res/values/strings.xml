@@ -112,4 +112,9 @@
     <string name="exit">Exit</string>
     <string name="exit_app_title">Exit App</string>
     <string name="exit_app_message">Are you sure you want to exit the app?</string>
+
+    <string name="cast">Cast</string>
+    <string name="casting_to">Casting to %1$s</string>
+    <string name="connecting_to_cast">Connecting to Chromecast…</string>
+    <string name="stop_casting">Stop Casting</string>
 </resources>

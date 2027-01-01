@@ -79,6 +79,9 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.zxing.core)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.mediarouter)
+    implementation(libs.play.services.cast.framework)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
