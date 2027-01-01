@@ -4,6 +4,9 @@ build/
 */release/
 captures/
 local.properties
+keystore.properties
+*.jks
+*.keystore
 *.iml
 *.apk
 *.ap_
