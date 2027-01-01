@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,10 +85,12 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -100,6 +104,7 @@ import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.cast.CastManager
 import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.model.ChannelEpg
+import com.pcarmo.iptvplayer.ui.components.AppDialog
 import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
 import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
 import com.pcarmo.iptvplayer.ui.components.CastRouteButton
@@ -950,23 +955,31 @@ fun VideoPlayerScreen(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.6f)),
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 24.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.DarkGray.copy(alpha = 0.9f)),
+                Surface(
+                    modifier =
+                        Modifier
+                            .widthIn(max = 380.dp)
+                            .fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    tonalElevation = 6.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier.fillMaxWidth().padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Text(
                             text = stringResource(id = R.string.stream_unavailable_message),
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
                         )
                         Text(
                             text =
@@ -975,19 +988,18 @@ fun VideoPlayerScreen(
                                         stringResource(id = R.string.server_returned_http, error.code)
                                     is PlaybackError.GeneralError -> error.message
                                 },
-                            color = Color.White.copy(alpha = 0.85f),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                             style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             AppPrimaryButton(
                                 text = stringResource(id = R.string.retry),
                                 onClick = { vm.retry() },
-                                focusedBorderColor = Color.White,
                                 modifier = Modifier.focusRequester(retryButtonFocusRequester),
                             )
                             AppSecondaryButton(
                                 text = stringResource(id = R.string.back),
-                                focusedBorderColor = Color.White,
                                 onClick = {
                                     vm.stopPlayback(clear = true)
                                     restoreAndUnlock(orientationBeforeStream)
@@ -1090,72 +1102,78 @@ private fun TrackSelectionDialog(
 ) {
     val hasAnyTracks = availableTracks.audioTracks.isNotEmpty() || availableTracks.subtitleTracks.isNotEmpty()
 
-    AlertDialog(
+    val maxTracksHeight = (LocalConfiguration.current.screenHeightDp * 0.48f).dp.coerceIn(120.dp, 340.dp)
+
+    AppDialog(
+        title = stringResource(id = R.string.tracks),
+        icon = Icons.AutoMirrored.Filled.List,
+        maxWidth = 420.dp,
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(id = R.string.tracks)) },
-        text = {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (!hasAnyTracks) {
-                    Text(
-                        text = stringResource(id = R.string.no_tracks_available),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                } else {
-                    if (availableTracks.audioTracks.isNotEmpty()) {
-                        Text(
-                            text = stringResource(id = R.string.audio_tracks),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        availableTracks.audioTracks.forEach { option ->
-                            TrackOptionRow(
-                                label = option.label,
-                                selected = option.isSelected,
-                                onClick = { onSelectAudio(option) },
-                            )
-                        }
-                    }
-
-                    if (availableTracks.audioTracks.isNotEmpty() && availableTracks.subtitleTracks.isNotEmpty()) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    }
-
-                    if (availableTracks.subtitleTracks.isNotEmpty()) {
-                        Text(
-                            text = stringResource(id = R.string.subtitle_tracks),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        TrackOptionRow(
-                            label = stringResource(id = R.string.subtitles_off),
-                            selected = availableTracks.isSubtitlesDisabled,
-                            onClick = { onSelectSubtitle(null) },
-                        )
-                        availableTracks.subtitleTracks.forEach { option ->
-                            TrackOptionRow(
-                                label = option.label,
-                                selected = !availableTracks.isSubtitlesDisabled && option.isSelected,
-                                onClick = { onSelectSubtitle(option) },
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
+        actions = {
             AppSecondaryButton(
                 text = stringResource(id = R.string.close),
                 onClick = onDismiss,
             )
         },
-    )
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxTracksHeight)
+                    .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!hasAnyTracks) {
+                Text(
+                    text = stringResource(id = R.string.no_tracks_available),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                )
+            } else {
+                if (availableTracks.audioTracks.isNotEmpty()) {
+                    Text(
+                        text = stringResource(id = R.string.audio_tracks),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    availableTracks.audioTracks.forEach { option ->
+                        TrackOptionRow(
+                            label = option.label,
+                            selected = option.isSelected,
+                            onClick = { onSelectAudio(option) },
+                        )
+                    }
+                }
+
+                if (availableTracks.audioTracks.isNotEmpty() && availableTracks.subtitleTracks.isNotEmpty()) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                }
+
+                if (availableTracks.subtitleTracks.isNotEmpty()) {
+                    Text(
+                        text = stringResource(id = R.string.subtitle_tracks),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    TrackOptionRow(
+                        label = stringResource(id = R.string.subtitles_off),
+                        selected = availableTracks.isSubtitlesDisabled,
+                        onClick = { onSelectSubtitle(null) },
+                    )
+                    availableTracks.subtitleTracks.forEach { option ->
+                        TrackOptionRow(
+                            label = option.label,
+                            selected = !availableTracks.isSubtitlesDisabled && option.isSelected,
+                            onClick = { onSelectSubtitle(option) },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

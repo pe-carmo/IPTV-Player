@@ -107,6 +107,7 @@ import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.model.ChannelEpg
 import com.pcarmo.iptvplayer.model.SeriesEpisode
+import com.pcarmo.iptvplayer.ui.components.AppDialog
 import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
 import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
 import com.pcarmo.iptvplayer.ui.components.ChannelGridCard
@@ -1112,79 +1113,82 @@ private fun SeriesEpisodesDialog(
     onSelectEpisode: (SeriesEpisode) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.48f).dp.coerceIn(120.dp, 340.dp)
+
+    AppDialog(
+        title = seriesName,
+        icon = Icons.Default.PlayArrow,
+        maxWidth = 440.dp,
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = seriesName,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+        actions = {
+            AppSecondaryButton(
+                text = stringResource(id = R.string.close),
+                onClick = onDismiss,
             )
         },
-        text = {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 380.dp),
-            ) {
-                when {
-                    isLoading -> {
-                        Box(modifier = Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 100.dp, max = maxListHeight),
+        ) {
+            when {
+                isLoading -> {
+                    Box(modifier = Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
                     }
-                    episodes.isEmpty() -> {
-                        Box(modifier = Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                            Text(text = stringResource(id = R.string.no_episodes_found))
-                        }
+                }
+                episodes.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                        Text(text = stringResource(id = R.string.no_episodes_found))
                     }
-                    else -> {
-                        val groupedBySeason = remember(episodes) { episodes.groupBy { it.season } }
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            groupedBySeason.forEach { (season, seasonEpisodes) ->
-                                item(key = "season_$season") {
-                                    Text(
-                                        text = stringResource(id = R.string.season_label, season),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
-                                    )
-                                }
-                                items(seasonEpisodes, key = { "ep_${it.id}_${it.url}" }) { episode ->
-                                    Surface(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .tvFocusBorder(shape = RoundedCornerShape(8.dp))
-                                                .clickable { onSelectEpisode(episode) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                }
+                else -> {
+                    val groupedBySeason = remember(episodes) { episodes.groupBy { it.season } }
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        groupedBySeason.forEach { (season, seasonEpisodes) ->
+                            item(key = "season_$season") {
+                                Text(
+                                    text = stringResource(id = R.string.season_label, season),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                                )
+                            }
+                            items(seasonEpisodes, key = { "ep_${it.id}_${it.url}" }) { episode ->
+                                Surface(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .tvFocusBorder(shape = RoundedCornerShape(10.dp))
+                                            .clickable { onSelectEpisode(episode) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                                     ) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                        ) {
+                                        Text(
+                                            text = "E${episode.episodeNum.toString().padStart(2, '0')} • ${episode.title}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (episode.resumePositionMs > 0L) {
                                             Text(
-                                                text = "E${episode.episodeNum.toString().padStart(2, '0')} • ${episode.title}",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
+                                                text =
+                                                    stringResource(
+                                                        id = R.string.resume_from,
+                                                        formatDurationMs(episode.resumePositionMs),
+                                                    ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
                                             )
-                                            if (episode.resumePositionMs > 0L) {
-                                                Text(
-                                                    text =
-                                                        stringResource(
-                                                            id = R.string.resume_from,
-                                                            formatDurationMs(episode.resumePositionMs),
-                                                        ),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -1193,14 +1197,8 @@ private fun SeriesEpisodesDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            AppSecondaryButton(
-                text = stringResource(id = R.string.close),
-                onClick = onDismiss,
-            )
-        },
-    )
+        }
+    }
 }
 
 private fun formatDurationMs(ms: Long): String {

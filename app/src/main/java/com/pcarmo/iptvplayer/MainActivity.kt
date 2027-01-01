@@ -13,23 +13,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,9 +43,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import com.pcarmo.iptvplayer.cast.CastManager
+import com.pcarmo.iptvplayer.ui.components.AppDialog
 import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
 import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
-import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
+import com.pcarmo.iptvplayer.ui.components.AppTextButton
 import com.pcarmo.iptvplayer.ui.screens.ChannelListScreen
 import com.pcarmo.iptvplayer.ui.screens.HomeScreen
 import com.pcarmo.iptvplayer.ui.screens.SavedPlaylistsScreen
@@ -284,9 +281,15 @@ fun IptvApp(
                 }
 
                 if (showExitDialog) {
-                    AlertDialog(
+                    AppDialog(
+                        title = stringResource(id = R.string.exit_app_title),
+                        icon = Icons.AutoMirrored.Filled.ExitToApp,
                         onDismissRequest = { showExitDialog = false },
-                        confirmButton = {
+                        actions = {
+                            AppSecondaryButton(
+                                text = stringResource(id = R.string.cancel),
+                                onClick = { showExitDialog = false },
+                            )
                             AppPrimaryButton(
                                 text = stringResource(id = R.string.exit),
                                 onClick = {
@@ -295,87 +298,84 @@ fun IptvApp(
                                 },
                             )
                         },
-                        dismissButton = {
-                            AppSecondaryButton(
-                                text = stringResource(id = R.string.cancel),
-                                onClick = { showExitDialog = false },
-                            )
-                        },
-                        title = { Text(stringResource(id = R.string.exit_app_title)) },
-                        text = { Text(stringResource(id = R.string.exit_app_message)) },
-                    )
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.exit_app_message),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+                        )
+                    }
                 }
 
                 val pendingUpdate = updateState.availableUpdate
                 if (updateState.showUpdateDialog && pendingUpdate != null) {
-                    AlertDialog(
+                    AppDialog(
+                        title = stringResource(id = R.string.update_available_title),
+                        icon = Icons.Filled.Refresh,
+                        maxWidth = 420.dp,
+                        dismissOnBackPress = !updateState.isDownloading,
+                        dismissOnClickOutside = !updateState.isDownloading,
                         onDismissRequest = {
                             if (!updateState.isDownloading) {
                                 viewModel.dismissUpdateDialog()
                             }
                         },
-                        title = { Text(stringResource(id = R.string.update_available_title)) },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text =
-                                        stringResource(
-                                            id = R.string.update_available_message,
-                                            pendingUpdate.versionName,
-                                        ),
-                                )
-                                if (updateState.isDownloading) {
-                                    val pct = (updateState.downloadProgress * 100).toInt()
-                                    Text(
-                                        text = stringResource(id = R.string.downloading_update, pct),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    LinearProgressIndicator(
-                                        progress = { updateState.downloadProgress },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                                updateState.statusMessage?.let { msg ->
-                                    Text(
-                                        text = msg,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                updateState.errorMessage?.let { err ->
-                                    Text(
-                                        text = err,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
+                        footerStart = {
+                            AppTextButton(
+                                text = stringResource(id = R.string.dont_remind_again),
+                                enabled = !updateState.isDownloading,
+                                onClick = { viewModel.ignoreCurrentUpdate() },
+                            )
                         },
-                        confirmButton = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AppSecondaryButton(
-                                        text = stringResource(id = R.string.later),
-                                        enabled = !updateState.isDownloading,
-                                        onClick = { viewModel.dismissUpdateDialog() },
-                                    )
-                                    AppPrimaryButton(
-                                        text = stringResource(id = R.string.update_now),
-                                        enabled = !updateState.isDownloading,
-                                        onClick = { viewModel.startUpdateInstall() },
-                                    )
-                                }
-                                TextButton(
-                                    onClick = { viewModel.ignoreCurrentUpdate() },
-                                    enabled = !updateState.isDownloading,
-                                    modifier = Modifier.tvFocusBorder(shape = RoundedCornerShape(8.dp)),
-                                ) {
-                                    Text(text = stringResource(id = R.string.dont_remind_again))
-                                }
-                            }
+                        actions = {
+                            AppSecondaryButton(
+                                text = stringResource(id = R.string.later),
+                                enabled = !updateState.isDownloading,
+                                onClick = { viewModel.dismissUpdateDialog() },
+                            )
+                            AppPrimaryButton(
+                                text = stringResource(id = R.string.update_now),
+                                enabled = !updateState.isDownloading,
+                                onClick = { viewModel.startUpdateInstall() },
+                            )
                         },
-                    )
+                    ) {
+                        Text(
+                            text =
+                                stringResource(
+                                    id = R.string.update_available_message,
+                                    pendingUpdate.versionName,
+                                ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+                        )
+                        if (updateState.isDownloading) {
+                            val pct = (updateState.downloadProgress * 100).toInt()
+                            Text(
+                                text = stringResource(id = R.string.downloading_update, pct),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            LinearProgressIndicator(
+                                progress = { updateState.downloadProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        updateState.statusMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        updateState.errorMessage?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
                 }
             }
         }
