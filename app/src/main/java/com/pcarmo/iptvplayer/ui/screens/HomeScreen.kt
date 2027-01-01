@@ -62,6 +62,7 @@ import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
 import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
 import com.pcarmo.iptvplayer.ui.components.CastRouteButton
+import com.pcarmo.iptvplayer.ui.components.PlaylistExpirationLabel
 import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
 import com.pcarmo.iptvplayer.viewmodel.ContentTab
 import com.pcarmo.iptvplayer.viewmodel.IPTVUiState
@@ -328,36 +329,45 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (isLandscape) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().widthIn(max = 980.dp),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        items.forEach { item ->
-                            HomeSectionCard(
-                                item = item,
-                                isLandscape = true,
-                                onClick = { onSelectContentTab(item.tab) },
-                                modifier = Modifier.weight(1f).height(210.dp),
-                            )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (isLandscape) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().widthIn(max = 980.dp),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            items.forEach { item ->
+                                HomeSectionCard(
+                                    item = item,
+                                    isLandscape = true,
+                                    onClick = { onSelectContentTab(item.tab) },
+                                    modifier = Modifier.weight(1f).height(210.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            items.forEach { item ->
+                                HomeSectionCard(
+                                    item = item,
+                                    isLandscape = false,
+                                    onClick = { onSelectContentTab(item.tab) },
+                                    modifier = Modifier.fillMaxWidth().height(116.dp),
+                                )
+                            }
                         }
                     }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        items.forEach { item ->
-                            HomeSectionCard(
-                                item = item,
-                                isLandscape = false,
-                                onClick = { onSelectContentTab(item.tab) },
-                                modifier = Modifier.fillMaxWidth().height(116.dp),
-                            )
-                        }
-                    }
+
+                    PlaylistExpirationLabel(
+                        expiresAt = uiState.activePlaylistExpiresAt,
+                    )
                 }
             }
         }

@@ -208,6 +208,17 @@ class IPTVRepository(
                     (now - playlist.lastSyncedAt) < cacheValidityMs
 
             if (cacheFresh && channelDao.getChannelCountByType(playlistId, Channel.CONTENT_LIVE) > 0) {
+                if (playlist.type.equals(PlaylistEntity.TYPE_XTREAM, ignoreCase = true) && playlist.expiresAt == null) {
+                    val exp =
+                        xtreamDataSource.fetchAccountExpiration(
+                            host = playlist.urlOrHost,
+                            username = playlist.username.orEmpty(),
+                            password = playlist.password.orEmpty(),
+                        )
+                    if (exp != null) {
+                        playlistDao.updateExpiration(playlist.id, exp)
+                    }
+                }
                 return@withContext channelDao
                     .getChannelsByPlaylistAndType(playlistId, Channel.CONTENT_LIVE)
                     .map { it.toModel() }
@@ -476,6 +487,8 @@ class IPTVRepository(
                 id = playlist.id,
                 lastSyncedAt = syncTimestamp,
                 preferredExtension = result.preferredExtension,
+                expiresAt = result.expiresAt,
+                updateExpiration = result.expiresAt != null,
             )
         }
     }

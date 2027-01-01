@@ -42,7 +42,8 @@ interface PlaylistDao {
         """
         UPDATE playlists
         SET lastSyncedAt = :lastSyncedAt,
-            preferredExtension = COALESCE(:preferredExtension, preferredExtension)
+            preferredExtension = COALESCE(:preferredExtension, preferredExtension),
+            expiresAt = CASE WHEN :updateExpiration THEN :expiresAt ELSE expiresAt END
         WHERE id = :id
         """,
     )
@@ -50,6 +51,14 @@ interface PlaylistDao {
         id: String,
         lastSyncedAt: Long,
         preferredExtension: String? = null,
+        expiresAt: Long? = null,
+        updateExpiration: Boolean = false,
+    )
+
+    @Query("UPDATE playlists SET expiresAt = :expiresAt WHERE id = :id")
+    suspend fun updateExpiration(
+        id: String,
+        expiresAt: Long?,
     )
 
     @Query("DELETE FROM playlists WHERE id = :id")

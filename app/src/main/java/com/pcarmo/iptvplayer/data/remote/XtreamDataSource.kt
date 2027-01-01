@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 data class XtreamFetchResult(
     val channels: List<Channel>,
     val preferredExtension: String,
+    val expiresAt: Long? = null,
 )
 
 open class XtreamDataSource(
@@ -36,18 +37,23 @@ open class XtreamDataSource(
             val base = normalizeBaseUrl(host)
             val service = createService(base)
 
-            val preferredExtension =
-                runCatching {
-                    val accountResp = service.getAccountInfo(username, password)
-                    val formats =
-                        accountResp
-                            .body()
-                            ?.userInfo
-                            ?.allowed_output_formats
-                            ?.map { it.lowercase() }
-                            .orEmpty()
-                    if ("ts" in formats) "ts" else "m3u8"
-                }.getOrDefault("ts")
+            var preferredExtension = "ts"
+            var expiresAt: Long? = null
+            runCatching {
+                val accountResp = service.getAccountInfo(username, password)
+                val userInfo = accountResp.body()?.userInfo
+                val formats =
+                    userInfo
+                        ?.allowed_output_formats
+                        ?.map { it.lowercase() }
+                        .orEmpty()
+                if (formats.isNotEmpty()) {
+                    preferredExtension = if ("ts" in formats) "ts" else "m3u8"
+                }
+                if (userInfo != null) {
+                    expiresAt = parseExpirationMillis(userInfo.exp_date)
+                }
+            }
 
             val categoriesResponse = service.getLiveCategories(username, password)
             val categoryMap =
@@ -82,8 +88,33 @@ open class XtreamDataSource(
             XtreamFetchResult(
                 channels = channels,
                 preferredExtension = preferredExtension,
+                expiresAt = expiresAt,
             )
         }
+
+    open suspend fun fetchAccountExpiration(
+        host: String,
+        username: String,
+        password: String,
+    ): Long? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val base = normalizeBaseUrl(host)
+                val service = createService(base)
+                val userInfo = service.getAccountInfo(username, password).body()?.userInfo ?: return@runCatching null
+                parseExpirationMillis(userInfo.exp_date)
+            }.getOrNull()
+        }
+
+    private fun parseExpirationMillis(raw: String?): Long {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true) || trimmed == "0") {
+            return 0L
+        }
+        val parsed = trimmed.toLongOrNull() ?: return 0L
+        if (parsed <= 0L) return 0L
+        return if (parsed < 10_000_000_000L) parsed * 1_000L else parsed
+    }
 
     open suspend fun fetchVodMovies(
         host: String,

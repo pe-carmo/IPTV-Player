@@ -17,6 +17,7 @@ data class PlaylistEntity(
     val isActive: Boolean = false,
     val lastSyncedAt: Long = 0L,
     val epgUrl: String? = null,
+    val expiresAt: Long? = null,
 ) {
     fun toPlaylistConfig(): PlaylistConfig =
         PlaylistConfig(
@@ -24,6 +25,10 @@ data class PlaylistEntity(
             displayName = displayName,
             type = type,
             data = urlOrHost,
+            username = username.orEmpty(),
+            password = password.orEmpty(),
+            epgUrl = epgUrl.orEmpty(),
+            expiresAt = expiresAt,
         )
 
     companion object {

@@ -64,6 +64,9 @@
 
     <string name="active">Active</string>
     <string name="set_active">Set Active</string>
+    <string name="edit">Edit</string>
+    <string name="edit_m3u_playlist">Edit M3U Playlist</string>
+    <string name="edit_xtream_playlist">Edit Xtream-Code</string>
     <string name="delete">Delete</string>
 
     <string name="display_name">Display name</string>
@@ -117,4 +120,11 @@
     <string name="casting_to">Casting to %1$s</string>
     <string name="connecting_to_cast">Connecting to Chromecast…</string>
     <string name="stop_casting">Stop Casting</string>
+
+    <string name="expires_on">Expires: %1$s</string>
+    <string name="expires_on_with_days">Expires: %1$s (%2$d days left)</string>
+    <string name="expires_tomorrow">Expires: %1$s (1 day left)</string>
+    <string name="expires_today">Expires today (%1$s)</string>
+    <string name="expired_on">Expired on %1$s</string>
+    <string name="expires_unlimited">Expires: Unlimited</string>
 </resources>

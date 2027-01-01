@@ -65,6 +65,7 @@ data class IPTVUiState(
     val savedPlaylists: List<PlaylistConfig> = emptyList(),
     val activePlaylistId: String? = null,
     val activePlaylistName: String? = null,
+    val activePlaylistExpiresAt: Long? = null,
     val channelListFirstVisibleIndex: Int? = null,
     val channelListFirstVisibleScrollOffset: Int? = null,
     val orientationBeforeStream: Int? = null,
@@ -123,6 +124,7 @@ class IPTVViewModel(
                     _uiState.value.copy(
                         activePlaylistId = active?.id,
                         activePlaylistName = active?.displayName,
+                        activePlaylistExpiresAt = active?.expiresAt,
                         isXtreamPlaylist = isXtream,
                         selectedContentTab = nextTab,
                     )
@@ -243,6 +245,82 @@ class IPTVViewModel(
         saveAndActivatePlaylist(entity, forceRefresh = true)
     }
 
+    fun updateM3UPlaylist(
+        oldId: String,
+        name: String,
+        url: String,
+        epgUrl: String = "",
+    ) {
+        UrlUtils.parseXtreamFromM3U(url)?.let { (host, username, password) ->
+            val displayName = name.ifBlank { "$username@$host" }
+            updateXtreamPlaylist(oldId, displayName, host, username, password)
+            return
+        }
+
+        val trimmedUrl = url.trim()
+        val trimmedEpg = epgUrl.trim().takeIf { it.isNotBlank() }
+        viewModelScope.launch {
+            val existing = repository.getPlaylistById(oldId)
+            val wasActive = existing?.isActive == true || _uiState.value.activePlaylistId == oldId
+            val updated =
+                PlaylistEntity(
+                    id = trimmedUrl,
+                    displayName = name.ifBlank { "M3U" },
+                    type = PlaylistEntity.TYPE_M3U,
+                    urlOrHost = trimmedUrl,
+                    epgUrl = trimmedEpg,
+                    isActive = wasActive,
+                    lastSyncedAt = if (trimmedUrl == oldId) existing?.lastSyncedAt ?: 0L else 0L,
+                )
+            repository.savePlaylist(updated)
+            if (trimmedUrl != oldId) {
+                repository.removePlaylist(oldId)
+            }
+            if (wasActive) {
+                activateAndSync(updated.id, forceRefresh = true)
+            }
+        }
+    }
+
+    fun updateXtreamPlaylist(
+        oldId: String,
+        name: String,
+        host: String,
+        username: String,
+        password: String,
+    ) {
+        val trimmedHost = host.trim()
+        val trimmedUser = username.trim()
+        val trimmedPass = password.trim()
+        val newId = "xtream:$trimmedHost:$trimmedUser"
+
+        viewModelScope.launch {
+            val existing = repository.getPlaylistById(oldId)
+            val wasActive = existing?.isActive == true || _uiState.value.activePlaylistId == oldId
+            val sameId = newId == oldId
+            val updated =
+                PlaylistEntity(
+                    id = newId,
+                    displayName = name.ifBlank { "Xtream Playlist" },
+                    type = PlaylistEntity.TYPE_XTREAM,
+                    urlOrHost = trimmedHost,
+                    username = trimmedUser,
+                    password = trimmedPass,
+                    preferredExtension = if (sameId) existing?.preferredExtension else null,
+                    isActive = wasActive,
+                    lastSyncedAt = if (sameId) existing?.lastSyncedAt ?: 0L else 0L,
+                    expiresAt = if (sameId) existing?.expiresAt else null,
+                )
+            repository.savePlaylist(updated)
+            if (!sameId) {
+                repository.removePlaylist(oldId)
+            }
+            if (wasActive) {
+                activateAndSync(updated.id, forceRefresh = true)
+            }
+        }
+    }
+
     private fun saveAndActivatePlaylist(
         playlist: PlaylistEntity,
         forceRefresh: Boolean,
@@ -274,6 +352,7 @@ class IPTVViewModel(
             _uiState.value.copy(
                 activePlaylistId = id,
                 activePlaylistName = active?.displayName,
+                activePlaylistExpiresAt = active?.expiresAt,
                 isXtreamPlaylist = isXtream,
                 selectedContentTab = ContentTab.LIVE,
                 selectedSeries = null,
@@ -356,6 +435,7 @@ class IPTVViewModel(
                     _uiState.value.copy(
                         activePlaylistId = null,
                         activePlaylistName = null,
+                        activePlaylistExpiresAt = null,
                         channels = emptyList(),
                         filteredChannels = emptyList(),
                         categories = emptyList(),

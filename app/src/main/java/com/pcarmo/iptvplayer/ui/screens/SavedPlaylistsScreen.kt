@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -82,6 +83,7 @@ import com.pcarmo.iptvplayer.server.RemotePlaylistPayload
 import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
 import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
 import com.pcarmo.iptvplayer.ui.components.AppTextField
+import com.pcarmo.iptvplayer.ui.components.PlaylistExpirationLabel
 import com.pcarmo.iptvplayer.ui.components.tvFocusBorder
 import com.pcarmo.iptvplayer.util.QrCodeGenerator
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +108,8 @@ fun SavedPlaylistsScreen(
     loadingPlaylistId: String?,
     onAddXtream: (String, String, String, String) -> Unit,
     onAddM3U: (String, String, String) -> Unit,
+    onUpdateXtream: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    onUpdateM3U: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onAddSamplePlaylist: () -> Unit,
     onValidateXtream: suspend (String, String, String) -> Boolean,
     onValidateM3U: suspend (String) -> Boolean,
@@ -125,6 +129,7 @@ fun SavedPlaylistsScreen(
 
     var showAddPanel by remember { mutableStateOf(false) }
     var activeForm by remember { mutableStateOf<PlaylistFormType?>(null) }
+    var editingPlaylistId by remember { mutableStateOf<String?>(null) }
 
     var m3uName by remember { mutableStateOf("") }
     var m3uUrl by remember { mutableStateOf("") }
@@ -152,6 +157,7 @@ fun SavedPlaylistsScreen(
     fun resetForms() {
         activeForm = null
         showAddPanel = false
+        editingPlaylistId = null
         qrUrl = null
         qrBitmap = null
         qrError = false
@@ -167,6 +173,27 @@ fun SavedPlaylistsScreen(
         xtreamPassword = ""
         xtreamHasError = false
         xtreamValidating = false
+    }
+
+    fun startEditing(playlist: PlaylistConfig) {
+        if (editingPlaylistId == playlist.id) {
+            resetForms()
+            return
+        }
+        resetForms()
+        editingPlaylistId = playlist.id
+        if (playlist.type.equals("XTREAM", ignoreCase = true)) {
+            activeForm = PlaylistFormType.XTREAM
+            xtreamName = playlist.displayName
+            xtreamHost = playlist.data
+            xtreamUsername = playlist.username
+            xtreamPassword = playlist.password
+        } else {
+            activeForm = PlaylistFormType.M3U
+            m3uName = playlist.displayName
+            m3uUrl = playlist.data
+            m3uEpgUrl = playlist.epgUrl
+        }
     }
 
     DisposableEffect(activeForm) {
@@ -268,7 +295,10 @@ fun SavedPlaylistsScreen(
                         AppPrimaryButton(
                             text = stringResource(id = R.string.add_playlist),
                             icon = Icons.Default.Add,
-                            onClick = { showAddPanel = true },
+                            onClick = {
+                                resetForms()
+                                showAddPanel = true
+                            },
                         )
                     }
                 }
@@ -445,7 +475,15 @@ fun SavedPlaylistsScreen(
 
                             PlaylistFormType.M3U -> {
                                 Text(
-                                    text = stringResource(id = R.string.add_m3u_url),
+                                    text =
+                                        stringResource(
+                                            id =
+                                                if (editingPlaylistId != null) {
+                                                    R.string.edit_m3u_playlist
+                                                } else {
+                                                    R.string.add_m3u_url
+                                                },
+                                        ),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -542,11 +580,21 @@ fun SavedPlaylistsScreen(
                                                     val ok = onValidateM3U(m3uUrl)
                                                     m3uValidating = false
                                                     if (ok) {
-                                                        onAddM3U(
-                                                            m3uName.ifBlank { defaultM3uName },
-                                                            m3uUrl,
-                                                            m3uEpgUrl,
-                                                        )
+                                                        val editId = editingPlaylistId
+                                                        if (editId != null) {
+                                                            onUpdateM3U(
+                                                                editId,
+                                                                m3uName.ifBlank { defaultM3uName },
+                                                                m3uUrl,
+                                                                m3uEpgUrl,
+                                                            )
+                                                        } else {
+                                                            onAddM3U(
+                                                                m3uName.ifBlank { defaultM3uName },
+                                                                m3uUrl,
+                                                                m3uEpgUrl,
+                                                            )
+                                                        }
                                                         resetForms()
                                                     } else {
                                                         m3uHasError = true
@@ -560,7 +608,15 @@ fun SavedPlaylistsScreen(
 
                             PlaylistFormType.XTREAM -> {
                                 Text(
-                                    text = stringResource(id = R.string.add_xtream_code),
+                                    text =
+                                        stringResource(
+                                            id =
+                                                if (editingPlaylistId != null) {
+                                                    R.string.edit_xtream_playlist
+                                                } else {
+                                                    R.string.add_xtream_code
+                                                },
+                                        ),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -697,12 +753,23 @@ fun SavedPlaylistsScreen(
                                                         )
                                                     xtreamValidating = false
                                                     if (ok) {
-                                                        onAddXtream(
-                                                            xtreamName.ifBlank { defaultXtreamName },
-                                                            xtreamHost,
-                                                            xtreamUsername,
-                                                            xtreamPassword,
-                                                        )
+                                                        val editId = editingPlaylistId
+                                                        if (editId != null) {
+                                                            onUpdateXtream(
+                                                                editId,
+                                                                xtreamName.ifBlank { defaultXtreamName },
+                                                                xtreamHost,
+                                                                xtreamUsername,
+                                                                xtreamPassword,
+                                                            )
+                                                        } else {
+                                                            onAddXtream(
+                                                                xtreamName.ifBlank { defaultXtreamName },
+                                                                xtreamHost,
+                                                                xtreamUsername,
+                                                                xtreamPassword,
+                                                            )
+                                                        }
                                                         resetForms()
                                                     } else {
                                                         xtreamHasError = true
@@ -874,7 +941,7 @@ fun SavedPlaylistsScreen(
                 ) {
                     item(key = "inline_add_panel") {
                         AnimatedVisibility(
-                            visible = showAddPanel,
+                            visible = showAddPanel && editingPlaylistId == null,
                             enter = expandVertically() + fadeIn(),
                             exit = shrinkVertically() + fadeOut(),
                         ) {
@@ -890,91 +957,125 @@ fun SavedPlaylistsScreen(
                     items(playlists, key = { it.id }) { playlist ->
                         val isActive = playlist.id == activePlaylistId
                         val isLoadingThis = playlist.id == loadingPlaylistId
+                        val isEditingThis = playlist.id == editingPlaylistId
                         val cardShape = RoundedCornerShape(16.dp)
 
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = cardShape,
-                            color =
-                                if (isActive) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                },
-                            border =
-                                BorderStroke(
-                                    width = if (isActive) 1.5.dp else 1.dp,
-                                    color =
-                                        if (isActive) {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                                        },
-                                ),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = cardShape,
+                                color =
+                                    if (isActive) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                    },
+                                border =
+                                    BorderStroke(
+                                        width = if (isActive || isEditingThis) 1.5.dp else 1.dp,
+                                        color =
+                                            if (isActive || isEditingThis) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                            },
+                                    ),
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = playlist.displayName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                    ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            text = playlist.type.uppercase(),
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = playlist.displayName,
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
-                                    }
-                                }
-
-                                when {
-                                    isLoadingThis -> {
-                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    }
-                                    isActive -> {
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = MaterialTheme.colorScheme.primary,
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Text(
-                                                text = stringResource(id = R.string.active),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                            ) {
+                                                Text(
+                                                    text = playlist.type.uppercase(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                            PlaylistExpirationLabel(
+                                                expiresAt = playlist.expiresAt,
                                             )
                                         }
                                     }
-                                    else -> {
-                                        AppPrimaryButton(
-                                            text = stringResource(id = R.string.set_active),
-                                            onClick = { onSelectPlaylist(playlist.id) },
+
+                                    when {
+                                        isLoadingThis -> {
+                                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                        }
+                                        isActive -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(id = R.string.active),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                )
+                                            }
+                                        }
+                                        else -> {
+                                            AppPrimaryButton(
+                                                text = stringResource(id = R.string.set_active),
+                                                onClick = { onSelectPlaylist(playlist.id) },
+                                            )
+                                        }
+                                    }
+
+                                    IconButton(
+                                        onClick = { startEditing(playlist) },
+                                        modifier = Modifier.size(38.dp).tvFocusBorder(shape = CircleShape),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = stringResource(id = R.string.edit),
+                                            tint =
+                                                if (isEditingThis) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                                                },
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            if (isEditingThis) resetForms()
+                                            onDeletePlaylist(playlist.id)
+                                        },
+                                        modifier = Modifier.size(38.dp).tvFocusBorder(shape = CircleShape),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = stringResource(id = R.string.delete),
+                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
                                         )
                                     }
                                 }
+                            }
 
-                                IconButton(
-                                    onClick = { onDeletePlaylist(playlist.id) },
-                                    modifier = Modifier.size(38.dp).tvFocusBorder(shape = CircleShape),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = stringResource(id = R.string.delete),
-                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
-                                    )
-                                }
+                            if (isEditingThis) {
+                                InlinePlaylistForm()
                             }
                         }
                     }

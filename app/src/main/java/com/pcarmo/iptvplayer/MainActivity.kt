@@ -235,6 +235,12 @@ fun IptvApp(
                                 viewModel.addXtreamFromDialog(name, host, username, password)
                             },
                             onAddM3U = { name, url, epgUrl -> viewModel.addM3UPlaylist(name, url, epgUrl) },
+                            onUpdateXtream = { oldId, name, host, username, password ->
+                                viewModel.updateXtreamPlaylist(oldId, name, host, username, password)
+                            },
+                            onUpdateM3U = { oldId, name, url, epgUrl ->
+                                viewModel.updateM3UPlaylist(oldId, name, url, epgUrl)
+                            },
                             onValidateXtream = { host, username, password ->
                                 viewModel.validateXtream(host, username, password)
                             },
