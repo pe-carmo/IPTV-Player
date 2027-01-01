@@ -64,10 +64,8 @@ fun AppPrimaryButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     enabled: Boolean = true,
-    focusedBorderColor: Color? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val borderColor = focusedBorderColor ?: MaterialTheme.colorScheme.onPrimary
 
     Surface(
         modifier =
@@ -80,7 +78,7 @@ fun AppPrimaryButton(
         color = MaterialTheme.colorScheme.primary,
         border =
             if (isFocused) {
-                BorderStroke(2.5.dp, borderColor)
+                BorderStroke(2.5.dp, MaterialTheme.colorScheme.onPrimary)
             } else {
                 null
             },
@@ -117,10 +115,8 @@ fun AppSecondaryButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     enabled: Boolean = true,
-    focusedBorderColor: Color? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val focusColor = focusedBorderColor ?: MaterialTheme.colorScheme.primary
 
     Surface(
         modifier =
@@ -136,7 +132,7 @@ fun AppSecondaryButton(
                 width = if (isFocused) 2.5.dp else 1.dp,
                 color =
                     if (isFocused) {
-                        focusColor
+                        MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                     },

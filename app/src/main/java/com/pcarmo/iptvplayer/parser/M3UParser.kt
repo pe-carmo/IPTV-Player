@@ -19,15 +19,6 @@ class M3UParser {
     }
 
     fun parse(
-        inputStream: InputStream,
-        batchSize: Int = DEFAULT_BATCH_SIZE,
-        onBatch: (List<Channel>) -> Unit,
-    ): Int =
-        BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8)).use { reader ->
-            parse(reader, batchSize, onBatch)
-        }
-
-    fun parse(
         reader: BufferedReader,
         batchSize: Int = DEFAULT_BATCH_SIZE,
         onBatch: (List<Channel>) -> Unit,

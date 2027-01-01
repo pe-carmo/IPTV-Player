@@ -17,9 +17,6 @@ data class ChannelUserState(
 @Dao
 interface ChannelDao {
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY id ASC")
-    fun observeChannelsByPlaylist(playlistId: String): Flow<List<ChannelEntity>>
-
-    @Query("SELECT * FROM channels WHERE playlistId = :playlistId ORDER BY id ASC")
     suspend fun getChannelsByPlaylist(playlistId: String): List<ChannelEntity>
 
     @Query("SELECT * FROM channels WHERE playlistId = :playlistId AND contentType = :contentType ORDER BY id ASC")
@@ -111,15 +108,6 @@ interface ChannelDao {
         """
         SELECT streamId, url, isFavorite, lastWatchedAt, resumePositionMs
         FROM channels
-        WHERE playlistId = :playlistId AND (isFavorite = 1 OR lastWatchedAt IS NOT NULL OR resumePositionMs > 0)
-        """,
-    )
-    suspend fun getUserStateByPlaylist(playlistId: String): List<ChannelUserState>
-
-    @Query(
-        """
-        SELECT streamId, url, isFavorite, lastWatchedAt, resumePositionMs
-        FROM channels
         WHERE playlistId = :playlistId AND contentType = :contentType
           AND (isFavorite = 1 OR lastWatchedAt IS NOT NULL OR resumePositionMs > 0)
         """,
@@ -131,9 +119,6 @@ interface ChannelDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(channels: List<ChannelEntity>)
-
-    @Query("DELETE FROM channels WHERE playlistId = :playlistId")
-    suspend fun deleteByPlaylist(playlistId: String)
 
     @Query("DELETE FROM channels WHERE playlistId = :playlistId AND contentType = :contentType")
     suspend fun deleteByPlaylistAndType(

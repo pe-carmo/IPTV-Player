@@ -27,8 +27,6 @@ data class CastState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val errorMessage: String? = null,
-    val castingChannelUrl: String? = null,
-    val castingChannelName: String? = null,
 )
 
 object CastManager {
@@ -265,8 +263,6 @@ object CastManager {
         client.load(request)
         _state.value =
             _state.value.copy(
-                castingChannelUrl = channel.url,
-                castingChannelName = channel.name,
                 isBuffering = true,
                 errorMessage = null,
             )

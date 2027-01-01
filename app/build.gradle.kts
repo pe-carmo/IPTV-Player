@@ -1,7 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
-val appVersionName = "1.0.11"
+val appVersionName = "1.0.12"
 val appVersionCode: Int =
     appVersionName
         .split(".")

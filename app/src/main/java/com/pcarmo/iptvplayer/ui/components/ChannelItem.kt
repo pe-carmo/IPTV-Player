@@ -21,14 +21,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -64,174 +61,6 @@ private val RowLogoShape = RoundedCornerShape(6.dp)
 private val RowFocusShape = RoundedCornerShape(6.dp)
 
 @Composable
-fun ChannelItem(
-    channel: Channel,
-    onChannelClick: (Channel) -> Unit,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-    epg: ChannelEpg? = null,
-    onToggleFavorite: ((Channel) -> Unit)? = null,
-) {
-    val outerPaddingH = if (compact) 6.dp else 14.dp
-    val outerPaddingV = if (compact) 3.dp else 3.dp
-    val innerPadding = if (compact) 8.dp else 14.dp
-    val imageSize = if (compact) 34.dp else 44.dp
-    val cardShape = RoundedCornerShape(if (compact) 10.dp else 12.dp)
-
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = outerPaddingH, vertical = outerPaddingV),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Card(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .tvFocusBorder(shape = cardShape)
-                    .clip(cardShape)
-                    .clickable { onChannelClick(channel) },
-            shape = cardShape,
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-        ) {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight()
-                        .padding(innerPadding),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (channel.logo.isNotEmpty()) {
-                    AsyncImage(
-                        model =
-                            ImageRequest
-                                .Builder(LocalContext.current)
-                                .data(channel.logo)
-                                .size(96, 54)
-                                .crossfade(false)
-                                .build(),
-                        contentDescription = "Channel logo",
-                        modifier =
-                            Modifier
-                                .size(imageSize)
-                                .clip(RoundedCornerShape(8.dp)),
-                        contentScale = ContentScale.Fit,
-                    )
-                } else {
-                    Surface(
-                        modifier =
-                            Modifier
-                                .size(imageSize)
-                                .clip(RoundedCornerShape(8.dp)),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = channel.name.take(2).uppercase(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(if (compact) 10.dp else 16.dp))
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = channel.name,
-                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-
-                    val nowProgram = epg?.nowPlaying
-                    if (nowProgram != null) {
-                        val progress = nowProgram.progressAt(System.currentTimeMillis())
-                        Text(
-                            text = nowProgram.title,
-                            style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 2.dp)
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(2.dp)),
-                        )
-                    } else if (channel.group.isNotEmpty()) {
-                        Text(
-                            text = channel.group,
-                            style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    if (nowProgram == null && (channel.country.isNotEmpty() || channel.language.isNotEmpty())) {
-                        Text(
-                            text =
-                                listOfNotNull(
-                                    channel.country.takeIf { it.isNotEmpty() },
-                                    channel.language.takeIf { it.isNotEmpty() },
-                                ).joinToString(" • "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (onToggleFavorite != null) {
-            Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
-            IconButton(
-                onClick = { onToggleFavorite(channel) },
-                modifier =
-                    Modifier
-                        .then(if (compact) Modifier.size(36.dp) else Modifier)
-                        .tvFocusBorder(shape = CircleShape),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Star,
-                    contentDescription =
-                        stringResource(
-                            id =
-                                if (channel.isFavorite) {
-                                    R.string.remove_from_favorites
-                                } else {
-                                    R.string.add_to_favorites
-                                },
-                        ),
-                    tint =
-                        if (channel.isFavorite) {
-                            FavoriteStarColor
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
-                        },
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun ChannelListRow(
     channel: Channel,
     onChannelClick: (Channel) -> Unit,
@@ -251,8 +80,8 @@ fun ChannelListRow(
                 modifier =
                     Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .tvFocusBorder(shape = RoundedCornerShape(6.dp), borderWidth = 2.dp)
+                        .clip(RowFocusShape)
+                        .tvFocusBorder(shape = RowFocusShape, borderWidth = 2.dp)
                         .clickable { onChannelClick(channel) }
                         .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,

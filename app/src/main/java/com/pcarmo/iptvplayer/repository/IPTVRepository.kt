@@ -58,11 +58,6 @@ class IPTVRepository(
 
     fun observeActivePlaylist(): Flow<PlaylistEntity?> = playlistDao.observeActive()
 
-    fun observeChannels(playlistId: String): Flow<List<Channel>> =
-        channelDao.observeChannelsByPlaylist(playlistId).map { entities ->
-            entities.map { it.toModel() }
-        }
-
     fun observeCategories(playlistId: String): Flow<List<String>> = channelDao.observeCategories(playlistId)
 
     fun observeChannelsByGroup(

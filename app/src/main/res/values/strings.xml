@@ -28,7 +28,6 @@
     <string name="movies_description">Movies &amp; VOD</string>
     <string name="series_description">TV shows &amp; episodes</string>
     <string name="xtream_only">Xtream playlist required</string>
-    <string name="episodes">Episodes</string>
     <string name="season_label">Season %1$d</string>
     <string name="no_episodes_found">No episodes available</string>
     <string name="resume_from">Resume %1$s</string>
@@ -42,7 +41,6 @@
     <string name="no_channels_match_in_category">No channels match your search in this category</string>
 
     <string name="error">Error</string>
-    <string name="error_with_message">Error: %1$s</string>
     <string name="retry">Retry</string>
 
     <string name="loading_iptv_channels">Loading IPTV channels…</string>
@@ -87,13 +85,11 @@
     <string name="validating_m3u_url">Validating M3U URL…</string>
     <string name="testing_connection">Testing connection…</string>
 
-    <string name="toggle_rotation">Toggle rotation</string>
     <string name="rotation_locked">Screen rotation locked</string>
     <string name="rotation_unlocked">Screen rotation unlocked</string>
     <string name="previous_channel">Previous channel</string>
     <string name="next_channel">Next channel</string>
     <string name="play_pause">Play or pause</string>
-    <string name="aspect_ratio">Aspect ratio</string>
     <string name="resize_fit">FIT</string>
     <string name="resize_fill">FILL</string>
     <string name="resize_zoom">ZOOM</string>
@@ -103,7 +99,6 @@
     <string name="subtitles_off">Off</string>
     <string name="no_tracks_available">No alternative tracks available</string>
     <string name="close">Close</string>
-    <string name="enter_pip">Picture-in-Picture</string>
     <string name="pip_short">PiP</string>
     <string name="channels_list">Channels List</string>
     <string name="all_channels">All</string>
@@ -116,12 +111,10 @@
     <string name="exit_app_title">Exit App</string>
     <string name="exit_app_message">Are you sure you want to exit the app?</string>
 
-    <string name="cast">Cast</string>
     <string name="casting_to">Casting to %1$s</string>
     <string name="connecting_to_cast">Connecting to Chromecast…</string>
     <string name="stop_casting">Stop Casting</string>
 
-    <string name="expires_on">Expires: %1$s</string>
     <string name="expires_on_with_days">Expires: %1$s (%2$d days left)</string>
     <string name="expires_tomorrow">Expires: %1$s (1 day left)</string>
     <string name="expires_today">Expires today (%1$s)</string>

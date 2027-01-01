@@ -797,16 +797,6 @@ class IPTVViewModel(
             )
     }
 
-    fun navigateToChannelList() {
-        _uiState.value =
-            _uiState.value.copy(
-                currentScreen = Screen.ChannelList,
-                filteredChannels = _uiState.value.channels,
-                channelListFirstVisibleIndex = 0,
-                channelListFirstVisibleScrollOffset = 0,
-            )
-    }
-
     fun updateSearchQuery(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
         filterChannels()
