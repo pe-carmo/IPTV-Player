@@ -1,5 +1,8 @@
 package com.pcarmo.iptvplayer.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class EpgProgram(
     val title: String,
     val description: String = "",
@@ -15,6 +18,7 @@ data class EpgProgram(
     }
 }
 
+@Immutable
 data class ChannelEpg(
     val nowPlaying: EpgProgram? = null,
     val upNext: EpgProgram? = null,

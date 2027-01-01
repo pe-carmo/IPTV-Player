@@ -1,7 +1,11 @@
 package com.pcarmo.iptvplayer.ui.components
 
+import android.view.KeyEvent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,13 +31,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,11 +50,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.model.Channel
 import com.pcarmo.iptvplayer.model.ChannelEpg
 
 private val FavoriteStarColor = Color(0xFFFFC107)
+private val EpgProgressColor = Color(0xFFFFB300)
+private val GridLabelBgColor = Color(0xB8000000)
+private val GridCardShape = RoundedCornerShape(10.dp)
+private val GridLabelBottomShape = RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)
+private val RowLogoShape = RoundedCornerShape(6.dp)
+private val RowFocusShape = RoundedCornerShape(6.dp)
 
 @Composable
 fun ChannelItem(
@@ -242,16 +258,20 @@ fun ChannelListRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (channel.logo.isNotEmpty()) {
-                    AsyncImage(
-                        model =
+                    val context = LocalContext.current
+                    val imageRequest =
+                        remember(channel.logo) {
                             ImageRequest
-                                .Builder(LocalContext.current)
+                                .Builder(context)
                                 .data(channel.logo)
                                 .size(84, 54)
                                 .crossfade(false)
-                                .build(),
+                                .build()
+                        }
+                    AsyncImage(
+                        model = imageRequest,
                         contentDescription = null,
-                        modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)),
+                        modifier = Modifier.size(38.dp).clip(RowLogoShape),
                         contentScale = ContentScale.Fit,
                     )
                 } else {
@@ -348,6 +368,7 @@ fun ChannelListRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChannelGridCard(
     channel: Channel,
@@ -356,123 +377,151 @@ fun ChannelGridCard(
     epg: ChannelEpg? = null,
     onToggleFavorite: ((Channel) -> Unit)? = null,
 ) {
-    val cardShape = RoundedCornerShape(10.dp)
     val nowProgram = epg?.nowPlaying
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    val dpadState = remember { booleanArrayOf(false, false) }
 
-    Card(
+    Box(
         modifier =
             modifier
-                .tvFocusBorder(shape = cardShape)
-                .clip(cardShape)
-                .clickable { onChannelClick(channel) },
-        shape = cardShape,
-        colors =
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-            ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                .tvFocusBorder(shape = GridCardShape)
+                .background(containerColor, GridCardShape)
+                .onPreviewKeyEvent { keyEvent ->
+                    val native = keyEvent.nativeKeyEvent
+                    val isCenterKey =
+                        native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                            native.keyCode == KeyEvent.KEYCODE_ENTER ||
+                            native.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                    if (!isCenterKey || onToggleFavorite == null) {
+                        false
+                    } else {
+                        when (keyEvent.type) {
+                            KeyEventType.KeyDown -> {
+                                if (native.repeatCount == 0) {
+                                    dpadState[0] = true
+                                    dpadState[1] = false
+                                } else if (dpadState[0] && !dpadState[1]) {
+                                    dpadState[1] = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onToggleFavorite(channel)
+                                }
+                                true
+                            }
+                            KeyEventType.KeyUp -> {
+                                if (!dpadState[0]) {
+                                    false
+                                } else {
+                                    val wasLongPress = dpadState[1]
+                                    dpadState[0] = false
+                                    dpadState[1] = false
+                                    if (!wasLongPress) {
+                                        onChannelClick(channel)
+                                    }
+                                    true
+                                }
+                            }
+                            else -> false
+                        }
+                    }
+                }.combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { onChannelClick(channel) },
+                    onLongClick =
+                        if (onToggleFavorite != null) {
+                            {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onToggleFavorite(channel)
+                            }
+                        } else {
+                            null
+                        },
+                ),
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (channel.logo.isNotEmpty()) {
-                AsyncImage(
-                    model =
-                        ImageRequest
-                            .Builder(LocalContext.current)
-                            .data(channel.logo)
-                            .size(180, 120)
-                            .crossfade(false)
-                            .build(),
-                    contentDescription = channel.name,
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 22.dp),
-                    contentScale = ContentScale.Fit,
-                )
-            } else {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(bottom = 18.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = channel.name.take(3).uppercase(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+        if (channel.logo.isNotEmpty()) {
+            val imageRequest =
+                remember(channel.logo) {
+                    ImageRequest
+                        .Builder(context)
+                        .data(channel.logo)
+                        .memoryCacheKey(channel.logo)
+                        .size(144, 96)
+                        .precision(Precision.INEXACT)
+                        .crossfade(false)
+                        .build()
                 }
-            }
-
-            if (onToggleFavorite != null) {
-                IconButton(
-                    onClick = { onToggleFavorite(channel) },
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .size(28.dp)
-                            .padding(2.dp)
-                            .tvFocusBorder(shape = CircleShape),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Star,
-                        contentDescription =
-                            stringResource(
-                                id =
-                                    if (channel.isFavorite) {
-                                        R.string.remove_from_favorites
-                                    } else {
-                                        R.string.add_to_favorites
-                                    },
-                            ),
-                        modifier = Modifier.size(16.dp),
-                        tint =
-                            if (channel.isFavorite) {
-                                FavoriteStarColor
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
-                            },
-                    )
-                }
-            }
-
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = null,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 24.dp),
+                contentScale = ContentScale.Fit,
+            )
+        } else {
             Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(bottom = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = channel.name.take(3).uppercase(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
+        if (channel.isFavorite) {
+            Icon(
+                imageVector = Icons.Filled.Star,
+                contentDescription = null,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(16.dp),
+                tint = FavoriteStarColor,
+            )
+        }
+
+        Box(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(GridLabelBgColor, GridLabelBottomShape)
+                    .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = if (nowProgram != null) 5.dp else 4.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Text(
+                text = channel.name,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        if (nowProgram != null) {
+            LinearProgressIndicator(
+                progress = { nowProgram.progressAt(System.currentTimeMillis()) },
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)),
-                            ),
-                        ).padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = if (nowProgram != null) 5.dp else 4.dp),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Text(
-                    text = channel.name,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            if (nowProgram != null) {
-                LinearProgressIndicator(
-                    progress = { nowProgram.progressAt(System.currentTimeMillis()) },
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(2.5.dp),
-                    color = Color(0xFFFFB300),
-                    trackColor = Color.White.copy(alpha = 0.25f),
-                )
-            }
+                        .height(2.5.dp),
+                color = EpgProgressColor,
+                trackColor = Color.White.copy(alpha = 0.25f),
+            )
         }
     }
 }

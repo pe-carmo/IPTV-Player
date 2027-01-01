@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 data class XtreamFetchResult(
     val channels: List<Channel>,
@@ -23,6 +24,9 @@ data class XtreamFetchResult(
 open class XtreamDataSource(
     private val client: OkHttpClient,
 ) {
+    private val gsonConverterFactory = GsonConverterFactory.create()
+    private val serviceCache = ConcurrentHashMap<String, XtreamApiService>()
+
     open suspend fun fetchChannels(
         host: String,
         username: String,
@@ -243,13 +247,15 @@ open class XtreamDataSource(
         }
 
     private fun createService(baseUrl: String): XtreamApiService =
-        Retrofit
-            .Builder()
-            .baseUrl(baseUrl)
-            .client(client)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(XtreamApiService::class.java)
+        serviceCache.getOrPut(baseUrl) {
+            Retrofit
+                .Builder()
+                .baseUrl(baseUrl)
+                .client(client)
+                .addConverterFactory(gsonConverterFactory)
+                .build()
+                .create(XtreamApiService::class.java)
+        }
 
     companion object {
         fun normalizeBaseUrl(host: String): String = UrlUtils.normalizeBaseUrl(host)

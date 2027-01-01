@@ -46,7 +46,8 @@ data class IPTVUiState(
     val selectedChannel: Channel? = null,
     val selectedChannelResumeMs: Long = 0L,
     val activeChannelEpg: ChannelEpg? = null,
-    val epgByChannelId: Map<String, ChannelEpg> = emptyMap(),
+    val categories: List<String> = emptyList(),
+    val channelsByCategory: Map<String, List<Channel>> = emptyMap(),
     val selectedSeries: Channel? = null,
     val seriesEpisodes: List<SeriesEpisode> = emptyList(),
     val isLoadingEpisodes: Boolean = false,
@@ -100,6 +101,9 @@ class IPTVViewModel(
             ),
         )
     val uiState: StateFlow<IPTVUiState> = _uiState.asStateFlow()
+
+    private val _epgByChannelId = MutableStateFlow<Map<String, ChannelEpg>>(emptyMap())
+    val epgByChannelId: StateFlow<Map<String, ChannelEpg>> = _epgByChannelId.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -265,6 +269,7 @@ class IPTVViewModel(
         staleContentTabs.clear()
         requestedEpgKeys.clear()
         xmltvJob?.cancel()
+        _epgByChannelId.value = emptyMap()
         _uiState.value =
             _uiState.value.copy(
                 activePlaylistId = id,
@@ -274,7 +279,8 @@ class IPTVViewModel(
                 selectedSeries = null,
                 seriesEpisodes = emptyList(),
                 activeChannelEpg = null,
-                epgByChannelId = emptyMap(),
+                categories = emptyList(),
+                channelsByCategory = emptyMap(),
                 loadingPlaylistId = id,
                 channels = emptyList(),
                 filteredChannels = emptyList(),
@@ -325,6 +331,8 @@ class IPTVViewModel(
                 seriesEpisodes = emptyList(),
                 channels = emptyList(),
                 filteredChannels = emptyList(),
+                categories = emptyList(),
+                channelsByCategory = emptyMap(),
                 channelListFirstVisibleIndex = 0,
                 channelListFirstVisibleScrollOffset = 0,
                 error = null,
@@ -350,6 +358,8 @@ class IPTVViewModel(
                         activePlaylistName = null,
                         channels = emptyList(),
                         filteredChannels = emptyList(),
+                        categories = emptyList(),
+                        channelsByCategory = emptyMap(),
                         selectedCategory = null,
                         selectedGroup = "All",
                         searchQuery = "",
@@ -383,10 +393,25 @@ class IPTVViewModel(
                             contentType = contentType,
                             forceRefresh = forceRefresh,
                         )
+                    val (cats, grouped) =
+                        withContext(Dispatchers.Default) {
+                            val seen = LinkedHashSet<String>()
+                            val map = LinkedHashMap<String, MutableList<Channel>>()
+                            for (ch in channels) {
+                                val g = ch.group
+                                if (g.isNotBlank()) {
+                                    seen.add(g)
+                                    map.getOrPut(g) { ArrayList() }.add(ch)
+                                }
+                            }
+                            Pair(seen.toList(), map as Map<String, List<Channel>>)
+                        }
                     _uiState.value =
                         _uiState.value.copy(
                             channels = channels,
                             filteredChannels = channels,
+                            categories = cats,
+                            channelsByCategory = grouped,
                             isLoading = false,
                             loadingStatus = "",
                             loadingProgress = 1.0f,
@@ -428,7 +453,7 @@ class IPTVViewModel(
                 } else {
                     0L
                 }
-            val cachedEpg = _uiState.value.epgByChannelId[channel.id.lowercase()]
+            val cachedEpg = _epgByChannelId.value[channel.id.lowercase()]
             _uiState.value =
                 _uiState.value.copy(
                     orientationBeforeStream =
@@ -452,17 +477,14 @@ class IPTVViewModel(
         val playlistId = _uiState.value.activePlaylistId ?: return
         if (channel.contentType != Channel.CONTENT_LIVE || channel.id.isBlank()) return
         val key = channel.id.lowercase()
-        if (_uiState.value.epgByChannelId.containsKey(key)) return
+        if (_epgByChannelId.value.containsKey(key)) return
         val requestKey = "$playlistId:$key"
         if (!requestedEpgKeys.add(requestKey)) return
 
         viewModelScope.launch {
             val epg = repository.getChannelEpg(playlistId, channel)
             if (epg != null && _uiState.value.activePlaylistId == playlistId) {
-                _uiState.value =
-                    _uiState.value.copy(
-                        epgByChannelId = _uiState.value.epgByChannelId + (key to epg),
-                    )
+                _epgByChannelId.value = _epgByChannelId.value + (key to epg)
             }
         }
     }
@@ -474,18 +496,11 @@ class IPTVViewModel(
             viewModelScope.launch {
                 val epg = repository.getChannelEpg(playlistId, channel)
                 if (_uiState.value.selectedChannel?.url == channel.url) {
-                    val key = channel.id.lowercase()
-                    val updatedMap =
-                        if (epg != null) {
-                            _uiState.value.epgByChannelId + (key to epg)
-                        } else {
-                            _uiState.value.epgByChannelId
-                        }
-                    _uiState.value =
-                        _uiState.value.copy(
-                            activeChannelEpg = epg,
-                            epgByChannelId = updatedMap,
-                        )
+                    if (epg != null) {
+                        val key = channel.id.lowercase()
+                        _epgByChannelId.value = _epgByChannelId.value + (key to epg)
+                    }
+                    _uiState.value = _uiState.value.copy(activeChannelEpg = epg)
                 }
             }
     }
@@ -496,10 +511,7 @@ class IPTVViewModel(
             viewModelScope.launch {
                 val guide = repository.loadXmltvForPlaylist(playlistId)
                 if (guide.isNotEmpty() && _uiState.value.activePlaylistId == playlistId) {
-                    _uiState.value =
-                        _uiState.value.copy(
-                            epgByChannelId = _uiState.value.epgByChannelId + guide,
-                        )
+                    _epgByChannelId.value = _epgByChannelId.value + guide
                 }
             }
     }
@@ -601,10 +613,21 @@ class IPTVViewModel(
             current.selectedChannel?.let { sel ->
                 if (sel.dbId == channel.dbId) sel.copy(isFavorite = newFavorite) else sel
             }
+        val updatedByCategory =
+            if (channel.group.isNotBlank() && current.channelsByCategory.containsKey(channel.group)) {
+                val updatedGroup =
+                    current.channelsByCategory[channel.group].orEmpty().map { ch ->
+                        if (ch.dbId == channel.dbId) ch.copy(isFavorite = newFavorite) else ch
+                    }
+                current.channelsByCategory + (channel.group to updatedGroup)
+            } else {
+                current.channelsByCategory
+            }
         _uiState.value =
             current.copy(
                 channels = updatedChannels,
                 filteredChannels = updatedFiltered,
+                channelsByCategory = updatedByCategory,
                 selectedChannel = updatedSelected,
             )
 
@@ -708,23 +731,24 @@ class IPTVViewModel(
         val channels = currentState.channels
         val group = currentState.selectedCategory ?: currentState.selectedGroup
         val query = currentState.searchQuery
+        val groupChannels =
+            when (group) {
+                "All" -> channels
+                CATEGORY_FAVORITES -> currentState.favoriteChannels
+                CATEGORY_RECENT -> currentState.recentChannels
+                else -> currentState.channelsByCategory[group].orEmpty()
+            }
+
+        if (query.isBlank()) {
+            _uiState.value = currentState.copy(filteredChannels = groupChannels)
+            return
+        }
 
         filterJob =
             viewModelScope.launch {
                 val filtered =
                     withContext(Dispatchers.Default) {
-                        val groupFiltered =
-                            when (group) {
-                                "All" -> channels
-                                CATEGORY_FAVORITES -> currentState.favoriteChannels
-                                CATEGORY_RECENT -> currentState.recentChannels
-                                else -> channels.filter { it.group == group }
-                            }
-                        if (query.isBlank()) {
-                            groupFiltered
-                        } else {
-                            FuzzySearch.search(query, groupFiltered, { it.name })
-                        }
+                        FuzzySearch.search(query, groupChannels, { it.name })
                     }
                 _uiState.value = _uiState.value.copy(filteredChannels = filtered)
             }

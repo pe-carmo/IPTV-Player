@@ -124,6 +124,7 @@ fun IptvApp(
 ) {
     val viewModel: IPTVViewModel = viewModel()
     val uiState by viewModel.uiState.collectAsState()
+    val epgByChannelId by viewModel.epgByChannelId.collectAsState()
 
     val darkTheme =
         when (uiState.themeMode) {
@@ -199,7 +200,7 @@ fun IptvApp(
                                 favoriteChannels = uiState.favoriteChannels,
                                 recentChannels = uiState.recentChannels,
                                 epg = uiState.activeChannelEpg,
-                                epgByChannelId = uiState.epgByChannelId,
+                                epgByChannelId = epgByChannelId,
                                 onRequestEpg = { ch -> viewModel.requestEpgForChannel(ch) },
                                 onBackClick = { viewModel.clearSelectedChannel() },
                                 orientationBeforeStream = uiState.orientationBeforeStream,
@@ -245,9 +246,9 @@ fun IptvApp(
                     Screen.ChannelList -> {
                         ChannelListScreen(
                             uiState = uiState,
+                            epgByChannelId = epgByChannelId,
                             onChannelClick = { channel -> viewModel.selectChannel(channel) },
                             onToggleFavorite = { channel -> viewModel.toggleFavorite(channel) },
-                            onRequestEpg = { channel -> viewModel.requestEpgForChannel(channel) },
                             onSelectSeriesEpisode = { ep -> viewModel.playSeriesEpisode(ep) },
                             onDismissSeriesDialog = { viewModel.dismissSeriesDialog() },
                             onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) },

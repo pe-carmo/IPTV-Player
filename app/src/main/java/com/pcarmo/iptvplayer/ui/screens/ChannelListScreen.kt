@@ -15,6 +15,7 @@ import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,9 +85,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -102,6 +105,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pcarmo.iptvplayer.R
 import com.pcarmo.iptvplayer.model.Channel
+import com.pcarmo.iptvplayer.model.ChannelEpg
 import com.pcarmo.iptvplayer.model.SeriesEpisode
 import com.pcarmo.iptvplayer.ui.components.AppPrimaryButton
 import com.pcarmo.iptvplayer.ui.components.AppSecondaryButton
@@ -118,16 +122,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+private val CategoryRowFocusShape = RoundedCornerShape(4.dp)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChannelListScreen(
     uiState: IPTVUiState,
+    epgByChannelId: Map<String, ChannelEpg> = emptyMap(),
     onChannelClick: (Channel) -> Unit,
     onSaveScroll: (firstVisibleIndex: Int, firstVisibleScrollOffset: Int) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
     onToggleFavorite: (Channel) -> Unit = {},
-    onRequestEpg: (Channel) -> Unit = {},
     onSelectSeriesEpisode: (SeriesEpisode) -> Unit = {},
     onDismissSeriesDialog: () -> Unit = {},
     onShowSavedPlaylists: () -> Unit = {},
@@ -234,22 +240,8 @@ fun ChannelListScreen(
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             if (uiState.channels.isNotEmpty()) {
-                val categories =
-                    remember(uiState.channels) {
-                        val seenCategories = mutableSetOf<String>()
-                        uiState.channels.mapNotNull { channel ->
-                            if (channel.group.isNotBlank() && seenCategories.add(channel.group)) {
-                                channel.group
-                            } else {
-                                null
-                            }
-                        }
-                    }
-
-                val channelsByCategory =
-                    remember(uiState.channels) {
-                        uiState.channels.groupBy { it.group }
-                    }
+                val categories = uiState.categories
+                val channelsByCategory = uiState.channelsByCategory
 
                 val searchResults by
                     produceState(
@@ -286,44 +278,46 @@ fun ChannelListScreen(
                         uiState.selectedCategory == "All" ||
                             uiState.selectedCategory == IPTVViewModel.CATEGORY_FAVORITES ||
                             uiState.selectedCategory == IPTVViewModel.CATEGORY_RECENT
-                    val effectiveSelectedCategory =
+                    val initialLandscapeCategory =
                         when {
-                            isSpecialSelection -> uiState.selectedCategory
+                            isSpecialSelection -> uiState.selectedCategory ?: "All"
                             uiState.selectedCategory != null && uiState.selectedCategory in channelsByCategory ->
                                 uiState.selectedCategory
                             else -> filteredCategories.firstOrNull() ?: categories.firstOrNull() ?: "All"
                         }
 
+                    var displayedCategory by remember(categories) {
+                        mutableStateOf(initialLandscapeCategory)
+                    }
+
                     val displayedChannels =
                         when {
                             isSearching -> globalMatchingChannels
-                            effectiveSelectedCategory == "All" -> uiState.channels
-                            effectiveSelectedCategory == IPTVViewModel.CATEGORY_FAVORITES -> uiState.favoriteChannels
-                            effectiveSelectedCategory == IPTVViewModel.CATEGORY_RECENT -> uiState.recentChannels
-                            effectiveSelectedCategory != null -> channelsByCategory[effectiveSelectedCategory].orEmpty()
-                            else -> uiState.channels
+                            displayedCategory == "All" -> uiState.channels
+                            displayedCategory == IPTVViewModel.CATEGORY_FAVORITES -> uiState.favoriteChannels
+                            displayedCategory == IPTVViewModel.CATEGORY_RECENT -> uiState.recentChannels
+                            else -> channelsByCategory[displayedCategory].orEmpty()
                         }
 
                     val emptyRightMessage =
                         when {
                             isSearching -> stringResource(id = R.string.no_channels_match_in_category)
-                            effectiveSelectedCategory == IPTVViewModel.CATEGORY_FAVORITES ->
+                            displayedCategory == IPTVViewModel.CATEGORY_FAVORITES ->
                                 stringResource(id = R.string.no_favorite_channels)
-                            effectiveSelectedCategory == IPTVViewModel.CATEGORY_RECENT ->
+                            displayedCategory == IPTVViewModel.CATEGORY_RECENT ->
                                 stringResource(id = R.string.no_recent_channels)
                             else -> stringResource(id = R.string.no_channels_match_in_category)
                         }
 
-                    val categoryListState = rememberLazyListState()
                     val channelGridState =
                         rememberLazyGridState(
                             initialFirstVisibleItemIndex = uiState.channelListFirstVisibleIndex ?: 0,
                             initialFirstVisibleItemScrollOffset = uiState.channelListFirstVisibleScrollOffset ?: 0,
                         )
-                    var previousCategory by remember { mutableStateOf(effectiveSelectedCategory) }
-                    LaunchedEffect(effectiveSelectedCategory) {
-                        if (previousCategory != effectiveSelectedCategory) {
-                            previousCategory = effectiveSelectedCategory
+                    var previousCategory by remember { mutableStateOf(displayedCategory) }
+                    LaunchedEffect(displayedCategory) {
+                        if (previousCategory != displayedCategory) {
+                            previousCategory = displayedCategory
                             channelGridState.scrollToItem(0)
                         }
                     }
@@ -437,108 +431,25 @@ fun ChannelListScreen(
 
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-                                CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                                    LazyColumn(
-                                        state = categoryListState,
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .weight(1f),
-                                    ) {
-                                        if (!isSearching) {
-                                            item(key = "land_cat_all") {
-                                                val isSelected = effectiveSelectedCategory == "All"
-                                                LandscapeCategoryRow(
-                                                    label = stringResource(id = R.string.all_channels),
-                                                    count = uiState.channels.size,
-                                                    isSelected = isSelected,
-                                                    onFocused = {
-                                                        if (effectiveSelectedCategory != "All") {
-                                                            onCategorySelect("All")
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        dismissSearchIfFocused()
-                                                        onCategorySelect("All")
-                                                    },
-                                                )
-                                            }
-
-                                            item(key = "land_cat_favorites") {
-                                                val isSelected = effectiveSelectedCategory == IPTVViewModel.CATEGORY_FAVORITES
-                                                LandscapeCategoryRow(
-                                                    label = stringResource(id = R.string.favorites),
-                                                    count = uiState.favoriteChannels.size,
-                                                    isSelected = isSelected,
-                                                    onFocused = {
-                                                        if (effectiveSelectedCategory != IPTVViewModel.CATEGORY_FAVORITES) {
-                                                            onCategorySelect(IPTVViewModel.CATEGORY_FAVORITES)
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        dismissSearchIfFocused()
-                                                        onCategorySelect(IPTVViewModel.CATEGORY_FAVORITES)
-                                                    },
-                                                )
-                                            }
-
-                                            item(key = "land_cat_recent") {
-                                                val isSelected = effectiveSelectedCategory == IPTVViewModel.CATEGORY_RECENT
-                                                LandscapeCategoryRow(
-                                                    label = stringResource(id = R.string.recent),
-                                                    count = uiState.recentChannels.size,
-                                                    isSelected = isSelected,
-                                                    onFocused = {
-                                                        if (effectiveSelectedCategory != IPTVViewModel.CATEGORY_RECENT) {
-                                                            onCategorySelect(IPTVViewModel.CATEGORY_RECENT)
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        dismissSearchIfFocused()
-                                                        onCategorySelect(IPTVViewModel.CATEGORY_RECENT)
-                                                    },
-                                                )
-                                            }
+                                LandscapeCategoryPane(
+                                    initialCategory = initialLandscapeCategory,
+                                    isSearching = isSearching,
+                                    allCount = uiState.channels.size,
+                                    favoritesCount = uiState.favoriteChannels.size,
+                                    recentCount = uiState.recentChannels.size,
+                                    filteredCategories = filteredCategories,
+                                    channelsByCategory = channelsByCategory,
+                                    onCommitCategory = { cat -> displayedCategory = cat },
+                                    onClickCategory = { cat ->
+                                        dismissSearchIfFocused()
+                                        if (isSearching) {
+                                            categorySearchQuery = ""
                                         }
-
-                                        if (filteredCategories.isEmpty()) {
-                                            item(key = "no_categories") {
-                                                Box(
-                                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(id = R.string.no_categories_match),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                                        textAlign = TextAlign.Center,
-                                                    )
-                                                }
-                                            }
-                                        } else {
-                                            items(filteredCategories, key = { "land_cat_$it" }) { category ->
-                                                val isSelected = !isSearching && category == effectiveSelectedCategory
-                                                LandscapeCategoryRow(
-                                                    label = category,
-                                                    count = channelsByCategory[category]?.size ?: 0,
-                                                    isSelected = isSelected,
-                                                    onFocused = {
-                                                        if (!isSearching && effectiveSelectedCategory != category) {
-                                                            onCategorySelect(category)
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        dismissSearchIfFocused()
-                                                        if (isSearching) {
-                                                            categorySearchQuery = ""
-                                                        }
-                                                        onCategorySelect(category)
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                        displayedCategory = cat
+                                        onCategorySelect(cat)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
+                                )
                             }
 
                             VerticalDivider(
@@ -546,60 +457,25 @@ fun ChannelListScreen(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                             )
 
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .weight(0.66f)
-                                        .fillMaxHeight(),
-                            ) {
-                                if (displayedChannels.isEmpty()) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = emptyRightMessage,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                        )
+                            LandscapeChannelGridPane(
+                                displayedChannels = displayedChannels,
+                                emptyMessage = emptyRightMessage,
+                                channelGridState = channelGridState,
+                                epgByChannelId = epgByChannelId,
+                                onChannelClick = { channel ->
+                                    dismissSearchIfFocused()
+                                    if (uiState.selectedCategory != displayedCategory) {
+                                        onCategorySelect(displayedCategory)
                                     }
-                                } else {
-                                    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                                        LazyVerticalGrid(
-                                            state = channelGridState,
-                                            columns = GridCells.Adaptive(minSize = 104.dp),
-                                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                                            contentPadding = PaddingValues(vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            itemsIndexed(
-                                                items = displayedChannels,
-                                                key = { index, ch -> "land_ch_${index}_${ch.url}" },
-                                                contentType = { _, _ -> "channel" },
-                                            ) { _, channel ->
-                                                LaunchedEffect(channel.id) {
-                                                    onRequestEpg(channel)
-                                                }
-                                                ChannelGridCard(
-                                                    channel = channel,
-                                                    onChannelClick = {
-                                                        dismissSearchIfFocused()
-                                                        onSaveScroll(
-                                                            channelGridState.firstVisibleItemIndex,
-                                                            channelGridState.firstVisibleItemScrollOffset,
-                                                        )
-                                                        onChannelClick(channel)
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                                                    epg = uiState.epgByChannelId[channel.id.lowercase()],
-                                                    onToggleFavorite = onToggleFavorite,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                                    onSaveScroll(
+                                        channelGridState.firstVisibleItemIndex,
+                                        channelGridState.firstVisibleItemScrollOffset,
+                                    )
+                                    onChannelClick(channel)
+                                },
+                                onToggleFavorite = onToggleFavorite,
+                                modifier = Modifier.weight(0.66f).fillMaxHeight(),
+                            )
                         }
 
                         if (uiState.isLoading && (uiState.channels.isNotEmpty() || uiState.loadingStatus.isNotBlank())) {
@@ -782,9 +658,6 @@ fun ChannelListScreen(
                                         key = { index, ch -> "global_ch_${index}_${ch.url}" },
                                         contentType = { _, _ -> "channel" },
                                     ) { _, channel ->
-                                        LaunchedEffect(channel.id) {
-                                            onRequestEpg(channel)
-                                        }
                                         ChannelListRow(
                                             channel = channel,
                                             onChannelClick = {
@@ -795,7 +668,7 @@ fun ChannelListScreen(
                                                 )
                                                 onChannelClick(channel)
                                             },
-                                            epg = uiState.epgByChannelId[channel.id.lowercase()],
+                                            epg = epgByChannelId[channel.id.lowercase()],
                                             onToggleFavorite = onToggleFavorite,
                                         )
                                     }
@@ -943,9 +816,6 @@ fun ChannelListScreen(
                                         key = { index, ch -> "${index}_${ch.url}" },
                                         contentType = { _, _ -> "channel" },
                                     ) { _, channel ->
-                                        LaunchedEffect(channel.id) {
-                                            onRequestEpg(channel)
-                                        }
                                         ChannelListRow(
                                             channel = channel,
                                             onChannelClick = {
@@ -956,7 +826,7 @@ fun ChannelListScreen(
                                                 )
                                                 onChannelClick(channel)
                                             },
-                                            epg = uiState.epgByChannelId[channel.id.lowercase()],
+                                            epg = epgByChannelId[channel.id.lowercase()],
                                             onToggleFavorite = onToggleFavorite,
                                         )
                                     }
@@ -995,6 +865,171 @@ fun ChannelListScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LandscapeCategoryPane(
+    initialCategory: String,
+    isSearching: Boolean,
+    allCount: Int,
+    favoritesCount: Int,
+    recentCount: Int,
+    filteredCategories: List<String>,
+    channelsByCategory: Map<String, List<Channel>>,
+    onCommitCategory: (String) -> Unit,
+    onClickCategory: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val categoryListState = rememberLazyListState()
+    var highlightedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
+
+    LaunchedEffect(highlightedCategory) {
+        delay(320L)
+        onCommitCategory(highlightedCategory)
+    }
+
+    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+        LazyColumn(
+            state = categoryListState,
+            modifier = modifier,
+        ) {
+            if (!isSearching) {
+                item(key = "land_cat_all", contentType = "cat") {
+                    LandscapeCategoryRow(
+                        label = stringResource(id = R.string.all_channels),
+                        count = allCount,
+                        isSelected = highlightedCategory == "All",
+                        onFocused = { highlightedCategory = "All" },
+                        onClick = {
+                            highlightedCategory = "All"
+                            onClickCategory("All")
+                        },
+                    )
+                }
+
+                item(key = "land_cat_favorites", contentType = "cat") {
+                    LandscapeCategoryRow(
+                        label = stringResource(id = R.string.favorites),
+                        count = favoritesCount,
+                        isSelected = highlightedCategory == IPTVViewModel.CATEGORY_FAVORITES,
+                        onFocused = { highlightedCategory = IPTVViewModel.CATEGORY_FAVORITES },
+                        onClick = {
+                            highlightedCategory = IPTVViewModel.CATEGORY_FAVORITES
+                            onClickCategory(IPTVViewModel.CATEGORY_FAVORITES)
+                        },
+                    )
+                }
+
+                item(key = "land_cat_recent", contentType = "cat") {
+                    LandscapeCategoryRow(
+                        label = stringResource(id = R.string.recent),
+                        count = recentCount,
+                        isSelected = highlightedCategory == IPTVViewModel.CATEGORY_RECENT,
+                        onFocused = { highlightedCategory = IPTVViewModel.CATEGORY_RECENT },
+                        onClick = {
+                            highlightedCategory = IPTVViewModel.CATEGORY_RECENT
+                            onClickCategory(IPTVViewModel.CATEGORY_RECENT)
+                        },
+                    )
+                }
+            }
+
+            if (filteredCategories.isEmpty()) {
+                item(key = "no_categories", contentType = "empty") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.no_categories_match),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            } else {
+                items(
+                    items = filteredCategories,
+                    key = { "land_cat_$it" },
+                    contentType = { "cat" },
+                ) { category ->
+                    LandscapeCategoryRow(
+                        label = category,
+                        count = channelsByCategory[category]?.size ?: 0,
+                        isSelected = !isSearching && category == highlightedCategory,
+                        onFocused = {
+                            if (!isSearching) {
+                                highlightedCategory = category
+                            }
+                        },
+                        onClick = {
+                            highlightedCategory = category
+                            onClickCategory(category)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LandscapeChannelGridPane(
+    displayedChannels: List<Channel>,
+    emptyMessage: String,
+    channelGridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    epgByChannelId: Map<String, ChannelEpg>,
+    onChannelClick: (Channel) -> Unit,
+    onToggleFavorite: (Channel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val config = LocalConfiguration.current
+    val isTv = (config.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
+    val minCardSize = if (isTv || config.screenHeightDp >= 500) 128.dp else 104.dp
+    val hasEpg = epgByChannelId.isNotEmpty()
+
+    Box(modifier = modifier) {
+        if (displayedChannels.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = emptyMessage,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                )
+            }
+        } else {
+            CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                LazyVerticalGrid(
+                    state = channelGridState,
+                    columns = GridCells.Adaptive(minSize = minCardSize),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(
+                        items = displayedChannels,
+                        key = { index, ch -> if (ch.dbId > 0L) ch.dbId else index.toLong() },
+                        contentType = { _, _ -> "channel" },
+                    ) { _, channel ->
+                        ChannelGridCard(
+                            channel = channel,
+                            onChannelClick = onChannelClick,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                            epg = if (hasEpg) epgByChannelId[channel.id.lowercase()] else null,
+                            onToggleFavorite = onToggleFavorite,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun LandscapeCategoryRow(
     label: String,
@@ -1003,55 +1038,69 @@ private fun LandscapeCategoryRow(
     onFocused: () -> Unit,
     onClick: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .background(
-                        if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.background
-                        },
-                    ).tvFocusBorder(
-                        shape = RoundedCornerShape(4.dp),
-                        borderWidth = 2.dp,
-                        focusedColor = MaterialTheme.colorScheme.tertiary,
-                        onFocused = onFocused,
-                    ).clickable(onClick = onClick)
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                color =
-                    if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                color =
-                    if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                    },
-            )
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    val bgColor =
+        if (isSelected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.background
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+    val textColor =
+        if (isSelected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
+    val countColor =
+        if (isSelected) {
+            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+        }
+
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(bgColor)
+                .drawBehind {
+                    val stroke = 1.dp.toPx()
+                    val y = size.height - stroke / 2f
+                    drawLine(
+                        color = dividerColor,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = stroke,
+                    )
+                }.tvFocusBorder(
+                    shape = CategoryRowFocusShape,
+                    borderWidth = 2.dp,
+                    focusedColor = MaterialTheme.colorScheme.tertiary,
+                    onFocused = onFocused,
+                ).clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                ).padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = countColor,
+        )
     }
 }
 

@@ -1,5 +1,8 @@
 package com.pcarmo.iptvplayer.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class Channel(
     val id: String = "",
     val name: String,
@@ -21,6 +24,7 @@ data class Channel(
     }
 }
 
+@Immutable
 data class SeriesEpisode(
     val id: String,
     val seriesId: String,
